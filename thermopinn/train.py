@@ -34,7 +34,7 @@ class TrainConfig:
     n_bc: int = 256            # points on each edge
     n_time: int = 16           # times used by the energy balance
     n_quad: int = 0            # points per axis for the energy integral (0 = automatic)
-    weights: dict = field(default_factory=lambda: {"pde": 1.0, "ic": 100.0, "bc": 5.0, "energy": 1.0})
+    weights: dict = field(default_factory=lambda: {"pde": 1.0, "ic": 100.0, "bc": 200.0, "energy": 1.0})
     seed: int = 0
     eval_every: int = 250
     procs: int = 1             # number of worker processes
@@ -42,6 +42,8 @@ class TrainConfig:
     scaling: str = "strong"    # strong: split the same total work; weak: every process keeps the full batch
     device: str = "cpu"        # "cpu" or "cuda"
     hard_ic: bool = True       # build the starting temperature into the network output (more reliable)
+    lbfgs_steps: int = 0       # L-BFGS polish after Adam (0 = off). Single process, not part of the benchmark
+    lbfgs_scale: int = 2       # the polish uses this many times more points per step, and keeps them fixed
 
 
 @dataclass
@@ -52,6 +54,7 @@ class TrainResult:
     wall_time: float           # total seconds including start-up of the processes
     cpu_seconds: float         # CPU seconds used by all processes
     config: TrainConfig
+    polish_time: float = 0.0   # seconds spent in the L-BFGS polish (not included in train_time)
 
 
 def _cpu_seconds():
@@ -122,6 +125,45 @@ def _train_loop(case, cfg, eval_set, rank=0, world=1):
     return model, history, train_time
 
 
+def polish(model, case, cfg, eval_set, history):
+    """
+    L-BFGS after Adam. L-BFGS needs the same objective at every call, so the random points are
+    drawn again from the same seed each time, which gives the same fixed set of points.
+    Returns the seconds spent. Adds one record to `history`.
+    """
+    dev = next(model.parameters()).device
+    s = cfg.lbfgs_scale
+    batch = {
+        "n_pde": cfg.n_pde * s, "n_ic": cfg.n_ic * s, "n_bc": cfg.n_bc * s,
+        "n_time": cfg.n_time * s, "n_quad": cfg.n_quad or default_quad(case),
+    }
+    params = list(model.parameters())
+    opt = torch.optim.LBFGS(params, lr=1.0, max_iter=cfg.lbfgs_steps, max_eval=int(cfg.lbfgs_steps * 1.25),
+                            history_size=50, tolerance_grad=1e-12, tolerance_change=1e-14,
+                            line_search_fn="strong_wolfe")
+    seed = cfg.seed + 7919
+    last = {}
+
+    def closure():
+        opt.zero_grad(set_to_none=True)
+        torch.manual_seed(seed)
+        loss, parts = total_loss(model, case, batch, cfg.weights)
+        loss.backward()
+        last["loss"], last["parts"] = float(loss.detach()), parts
+        return loss
+
+    t0 = time.perf_counter()
+    opt.step(closure)
+    dt = time.perf_counter() - t0
+    rec = {"step": history[-1]["step"] if history else 0, "train_time": history[-1]["train_time"] if history else 0.0,
+           "polish": True, "loss": last["loss"]}
+    rec.update({f"l_{k}": v for k, v in last["parts"].items()})
+    if eval_set is not None:
+        rec["rel_l2"], rec["max_err"] = evaluate(model, *eval_set)
+    history.append(rec)
+    return dt
+
+
 def _worker(rank, world, case, cfg, eval_set, port, outpath):
     dist.init_process_group("gloo", init_method=f"tcp://127.0.0.1:{port}", rank=rank, world_size=world)
     model, history, train_time = _train_loop(case, cfg, eval_set, rank, world)
@@ -146,7 +188,12 @@ def train(case, cfg=None, eval_set=None):
         model = build_model(case, cfg)
         model.load_state_dict(ck["state"])
         history, train_time = ck["history"], ck["train_time"]
-    return TrainResult(model, history, train_time, time.perf_counter() - wall0, _cpu_seconds() - cpu0, cfg)
+    wall_train, cpu_train = time.perf_counter() - wall0, _cpu_seconds() - cpu0
+    polish_time = 0.0
+    if cfg.lbfgs_steps > 0:
+        model = model.to(torch.device(cfg.device))
+        polish_time = polish(model, case, cfg, eval_set, history)
+    return TrainResult(model, history, train_time, wall_train, cpu_train, cfg, polish_time)
 
 
 def time_to_target(history, target):

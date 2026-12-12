@@ -1,19 +1,30 @@
 // 2D heat-conduction reference solver with OpenMP.
 // Same explicit finite-difference scheme as thermopinn/reference.py, so the two can be compared.
 //
-// Build:  g++ -O2 -fopenmp -o fd_solver fd_solver.cpp
+// Build:  g++ -O2 -fopenmp -o fd_solver fd_solver.cpp   (without -fopenmp it still builds, on one thread)
 // Run:    OMP_NUM_THREADS=4 ./fd_solver n tau_end n_out ic cx cy sigma amp bcL bcR bcB bcT vL vR vB vT Bi out.bin
 //   ic  : 0 = sine, 1 = gaussian, 2 = zero
 //   bc* : 0 = fixed value (v*), 1 = insulated, 2 = convective
 // Output: float32 file, n_out frames of n x n values (row = y index, column = x index).
 // Prints:  time_s=<solver seconds> steps=<number of steps> threads=<threads used>
 
-#include <omp.h>
-
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
+
+#ifdef _OPENMP
+#include <omp.h>
+#else  // compiler without OpenMP: the same program runs on one thread
+#include <chrono>
+static double omp_get_wtime() {
+    using clk = std::chrono::steady_clock;
+    return std::chrono::duration<double>(clk::now().time_since_epoch()).count();
+}
+static int omp_get_max_threads() { return 1; }
+#endif
+
+static const double kPi = 3.14159265358979323846;  // M_PI is not defined by every Windows compiler
 
 int main(int argc, char** argv) {
     if (argc != 19) {
@@ -42,7 +53,7 @@ int main(int argc, char** argv) {
     for (int j = 0; j < n; j++)
         for (int i = 0; i < n; i++) {
             double x = i * dx, y = j * dx, v = 0.0;
-            if (ic == 0) v = std::sin(M_PI * x) * std::sin(M_PI * y);
+            if (ic == 0) v = std::sin(kPi * x) * std::sin(kPi * y);
             if (ic == 1) {
                 double r2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
                 v = amp * std::exp(-r2 / (2.0 * sigma * sigma));
