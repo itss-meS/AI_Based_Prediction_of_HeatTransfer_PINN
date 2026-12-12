@@ -1,0 +1,16 @@
+material,k,rho,cp,alpha,source
+Copper,401,8960,386,0.000115944208,https://getfem.org/lab/reference/materials.html
+Aluminium (pure),237,2700,897,9.785705438e-05,https://getfem.org/lab/reference/materials.html
+Steel (0.5% carbon),54,7850,465,1.479350729e-05,https://dgaconsulting.net/tools/building-material-thermal-properties/
+Brass,109,8500,380,3.374613003e-05,https://getfem.org/lab/reference/materials.html
+Concrete,1.6,2400,750,8.888888889e-07,https://dgaconsulting.net/tools/building-material-thermal-properties/
+Brick,0.8,2600,800,3.846153846e-07,https://dgaconsulting.net/tools/building-material-thermal-properties/
+Glass (ordinary),0.8,2500,840,3.80952381e-07,https://ntrs.nasa.gov/api/citations/20230001953/downloads/ENAE%20691%20Spring23%20Thermal%20Cottingham.pdf
+Pine wood,0.11,373,1400,2.106472616e-07,https://interactivetextbooks.tudelft.nl/nb1140/content/equationsandconstants.html
+"Water (liquid, 20°C)",0.6,998,4180,1.438283265e-07,https://www.mdpi.com/2076-3263/3/1/63
+Air (20°C),0.025,1.2,1005,2.072968491e-05,https://www.mdpi.com/2076-3263/3/1/63
+Ice,2.1,917,2100,1.090512541e-06,https://www.hukx.com/uploads/Hukx-TP08-user-manual.pdf
+Glass wool insulation,0.04,20,960,2.083333333e-06,https://www.ferrotec.com.sg/product/thermo/technical_reference_guide/14/
+Granite,3.45,2660,725,1.788955146e-06,https://www.mdpi.com/2076-3263/3/1/63
+Cast iron,48,7200,500,1.333333333e-05,https://www.mdpi.com/2076-3263/3/1/63
+Aluminium alloy 6061-T6,167,2700,896,6.903108466e-05,https://getfem.org/lab/reference/materials.html
