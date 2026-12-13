@@ -80,9 +80,12 @@ def _side_points(case, side, S, dev):
     if case.dim == 1:
         return torch.full((1, 1), pos, device=dev)
     g = (torch.arange(S, device=dev) + 0.5) / S
-    pts = torch.zeros(S, 2, device=dev)
+    free = [a for a in range(case.dim) if a != axis]
+    grids = torch.meshgrid(*([g] * len(free)), indexing="ij")
+    pts = torch.zeros(g.numel() ** len(free), case.dim, device=dev)
     pts[:, axis] = pos
-    pts[:, 1 - axis] = g
+    for a, gr in zip(free, grids):
+        pts[:, a] = gr.reshape(-1)
     return pts
 
 
@@ -96,11 +99,7 @@ def energy_terms(model, case, taus, G, bis=None):
     if case.parametric:
         bis = torch.full_like(taus, case.Bi).detach() if bis is None else bis.detach()
     g = (torch.arange(G, device=dev) + 0.5) / G
-    if d == 1:
-        grid = g[:, None]
-    else:
-        gx, gy = torch.meshgrid(g, g, indexing="ij")
-        grid = torch.stack([gx.reshape(-1), gy.reshape(-1)], dim=1)
+    grid = torch.stack([m.reshape(-1) for m in torch.meshgrid(*([g] * d), indexing="ij")], dim=1)
     M = grid.shape[0]
 
     def with_bi(cols, rep):
@@ -130,7 +129,7 @@ def energy_terms(model, case, taus, G, bis=None):
 
 
 def default_quad(case):
-    return 64 if case.dim == 1 else 24
+    return {1: 64, 2: 24, 3: 10}[case.dim]
 
 
 def energy_loss(model, case, K, G):

@@ -8,6 +8,16 @@ import torch
 from torch import nn
 
 
+def dirichlet_factor(X, hard, xp):
+    """Product over axes: x (side at 0), 1-x (side at 1), or 4x(1-x) when both sides of an axis are built in. Peak value 1."""
+    D = 1.0
+    for axis in sorted({a for a, _ in hard}):
+        c = X[:, axis:axis + 1]
+        pos = [p for a, p in hard if a == axis]
+        D = D * (4.0 * c * (1.0 - c) if len(pos) == 2 else (c if pos[0] == 0.0 else 1.0 - c))
+    return D
+
+
 class MLP(nn.Module):
     """Input columns: x[, y], tau[, Bi]. Output: theta."""
 
@@ -37,10 +47,7 @@ class MLP(nn.Module):
             cols.append(2.0 * (torch.log10(X[:, s + 1:s + 2]) - lo) / (hi - lo) - 1.0)
         out = self.net(torch.cat(cols, dim=1))
         if self.ic_fn is not None:
-            D = 1.0
-            for axis, pos in self.hard_dirichlet:
-                c = X[:, axis:axis + 1]
-                D = D * (c if pos == 0.0 else 1.0 - c)
+            D = dirichlet_factor(X, self.hard_dirichlet, torch)
             out = self.ic_fn(X[:, :s]).reshape(-1, 1) + (X[:, s:s + 1] / self.tau_end) * D * out
         return out
 
@@ -55,7 +62,8 @@ def export_weights_json(model, path):
     spec = {"in_dim": model.in_dim, "n_space": model.n_space, "tau_end": model.tau_end, "activation": "tanh",
             "input_map": input_map, "meta": model.meta,
             "output_map": "theta = ic(x) + tau/tau_end * D(x) * net(z) if meta.hard_ic else net(z); "
-                          "D = product over meta.hard_dirichlet [axis, pos] of (x_axis if pos == 0 else 1 - x_axis)",
+                          "D = product over axes in meta.hard_dirichlet [axis, pos]: x_axis (pos 0), 1 - x_axis (pos 1), "
+                          "or 4 x_axis (1 - x_axis) when both sides of that axis are listed",
             "layers": layers}
     with open(path, "w") as f:
         json.dump(spec, f)
@@ -78,9 +86,6 @@ def predict_from_json(spec, X, ic_fn=None):
         if i < len(L) - 1:
             z = np.tanh(z)
     if spec["meta"].get("hard_ic"):
-        D = 1.0
-        for axis, pos in spec["meta"].get("hard_dirichlet", []):
-            c = X[:, axis:axis + 1]
-            D = D * (c if pos == 0.0 else 1.0 - c)
+        D = dirichlet_factor(X, spec["meta"].get("hard_dirichlet", []), np)
         z = ic_fn(X[:, :s]).reshape(-1, 1) + (X[:, s:s + 1] / spec["tau_end"]) * D * z
     return z.ravel()

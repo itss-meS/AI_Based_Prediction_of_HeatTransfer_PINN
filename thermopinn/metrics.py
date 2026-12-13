@@ -26,6 +26,12 @@ def evaluate(model, X, y):
     return rel_l2(pred, y), float(np.max(np.abs(pred - y)))
 
 
+def _space_time_points(case, x, taus):
+    """Points (x[, y[, z]], tau) on the grid x^dim and the times taus, ordered like a reference array [t, (z,) (y,) x]."""
+    grids = np.meshgrid(taus, *([x] * case.dim), indexing="ij")
+    return np.stack([g.ravel() for g in grids[:0:-1]] + [grids[0].ravel()], axis=1)
+
+
 def _with_bi(X, case, bi):
     if not case.parametric:
         return X
@@ -41,12 +47,7 @@ def evaluate_by_bi(model, X, y, groups):
 def predict_field(model, case, ref, bi=None):
     """Network answer on the same grid and times as a reference solution (same shape as ref['theta'])."""
     x, taus = ref["x"], ref["tau"]
-    if case.dim == 1:
-        TT, XX = np.meshgrid(taus, x, indexing="ij")
-        X = np.stack([XX.ravel(), TT.ravel()], axis=1)
-    else:
-        TT, YY, XX = np.meshgrid(taus, x, x, indexing="ij")
-        X = np.stack([XX.ravel(), YY.ravel(), TT.ravel()], axis=1)
+    X = _space_time_points(case, x, taus)
     return predict(model, _with_bi(X, case, bi).astype(np.float32)).reshape(ref["theta"].shape)
 
 
@@ -60,11 +61,7 @@ def energy_balance_integral(model, case, K=101, bi=None):
     dev = next(model.parameters()).device
     G = default_quad(case)
     g = (torch.arange(G, device=dev) + 0.5) / G
-    if case.dim == 1:
-        grid = g[:, None]
-    else:
-        gx, gy = torch.meshgrid(g, g, indexing="ij")
-        grid = torch.stack([gx.reshape(-1), gy.reshape(-1)], dim=1)
+    grid = torch.stack([m.reshape(-1) for m in torch.meshgrid(*([g] * case.dim), indexing="ij")], dim=1)
     M = grid.shape[0]
     with torch.enable_grad():
         taus = torch.linspace(0.0, case.tau_end, K, device=dev).reshape(-1, 1).requires_grad_(True)

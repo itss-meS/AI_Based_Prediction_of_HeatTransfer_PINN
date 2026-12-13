@@ -70,17 +70,14 @@ def _compatible_dirichlet_sides(case, tol=1e-3):
     """Fixed-temperature edges where the starting temperature already equals the fixed value (so building it in is exact)."""
     import numpy as np
     out = []
-    g = (np.arange(64) + 0.5) / 64
+    rng = np.random.default_rng(0)
     for side in case.sides:
         kind, val = case.bc[side]
         if kind != "dirichlet":
             continue
         axis, pos, _ = SIDE_INFO[side]
-        X = np.zeros((64 if case.dim > 1 else 1, case.dim))
+        X = rng.random((256 if case.dim > 1 else 1, case.dim))
         X[:, axis] = pos
-        for a in range(case.dim):
-            if a != axis:
-                X[:, a] = g
         if np.max(np.abs(ic_values(case, X, np) - val)) < tol:
             out.append((axis, pos))
     return out

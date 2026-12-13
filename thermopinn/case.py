@@ -9,6 +9,8 @@ SIDE_INFO = {
     "right":  (0, 1.0, +1.0),
     "bottom": (1, 0.0, -1.0),
     "top":    (1, 1.0, +1.0),
+    "front":  (2, 0.0, -1.0),
+    "back":   (2, 1.0, +1.0),
 }
 KINDS = ("dirichlet", "neumann", "robin")
 
@@ -16,7 +18,7 @@ KINDS = ("dirichlet", "neumann", "robin")
 @dataclass
 class Case:
     """
-    dim      1 (rod) or 2 (plate)
+    dim      1 (rod), 2 (plate) or 3 (block)
     bc       {side: (kind, value)}
              kind = "dirichlet" (fixed theta = value), "neumann" (insulated), "robin" (convective)
              Robin means  d(theta)/dn = -Bi * theta  (ambient is theta = 0)
@@ -44,10 +46,11 @@ class Case:
 
     @property
     def sides(self):
-        return ("left", "right") if self.dim == 1 else ("left", "right", "bottom", "top")
+        return {1: ("left", "right"), 2: ("left", "right", "bottom", "top"),
+                3: ("left", "right", "bottom", "top", "front", "back")}[self.dim]
 
     def check(self):
-        assert self.dim in (1, 2), "dim must be 1 or 2"
+        assert self.dim in (1, 2, 3), "dim must be 1, 2 or 3"
         for s in self.sides:
             assert s in self.bc, f"missing boundary condition for {s}"
             assert self.bc[s][0] in KINDS, f"unknown kind for {s}: {self.bc[s][0]}"
@@ -78,7 +81,7 @@ def ic_values(case, X, xp):
 
 
 def presets():
-    """Three ready-made test problems, from easiest to most general."""
+    """Ready-made test problems, from easiest to most general."""
     cases = [
         Case(
             name="rod_sine", dim=1,
@@ -115,6 +118,20 @@ def presets():
             ic={"type": "gaussian", "center": [0.5, 0.5], "sigma": 0.12, "amp": 1.0},
             tau_end=0.06, Bi=5.0, bi_range=(0.01, 10.0),
             description="plate_spot with the Biot number as an input.",
+        ),
+        Case(
+            name="block_sine", dim=3,
+            bc={s: ("dirichlet", 0.0) for s in ("left", "right", "bottom", "top", "front", "back")},
+            ic={"type": "sine"}, tau_end=0.05,
+            description="Cube, all faces held at ambient, sine starting profile. Exact answer: exp(-3 pi^2 tau) sin(pi x) sin(pi y) sin(pi z).",
+        ),
+        Case(
+            name="block_spot", dim=3,
+            bc={"left": ("dirichlet", 0.0), "right": ("robin", 0.0), "bottom": ("neumann", 0.0),
+                "top": ("neumann", 0.0), "front": ("neumann", 0.0), "back": ("neumann", 0.0)},
+            ic={"type": "gaussian", "center": [0.5, 0.5, 0.5], "sigma": 0.12, "amp": 1.0},
+            tau_end=0.05, Bi=5.0,
+            description="Cube with a hot spot in the middle: left face fixed cold, right face cooled by air, the other four faces insulated.",
         ),
     ]
     return {c.name: c.check() for c in cases}

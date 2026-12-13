@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from .case import ic_values
+from .case import SIDE_INFO, ic_values
 
 
 def analytic_rod_sine(x, tau):
@@ -20,6 +20,8 @@ def fd_solve(case, n=101, n_out=6, bi=None):
     Returns {"x": grid, "tau": times, "theta": array (n_out, n) or (n_out, n, n)}.
     bi overrides case.Bi. The C++ solver in cpp/fd_solver.cpp uses exactly the same scheme.
     """
+    if case.dim == 3:
+        return fd_solve_3d(case, n, n_out, bi)
     d = case.dim
     Bi = case.Bi if bi is None else bi
     x = np.linspace(0.0, 1.0, n)
@@ -89,27 +91,86 @@ def fd_solve(case, n=101, n_out=6, bi=None):
     return {"x": x, "tau": taus, "theta": np.array(frames), "source": f"finite difference, {n} points"}
 
 
+def analytic_sine(case, n, n_out):
+    """Exact answer when every face is held at ambient and the start is the sine profile: exp(-d pi^2 tau) prod sin(pi x_i)."""
+    d = case.dim
+    x = np.linspace(0.0, 1.0, n)
+    taus = np.linspace(0.0, case.tau_end, n_out)
+    s = np.sin(np.pi * x)
+    shape = np.ones(1)
+    for _ in range(d):
+        shape = np.multiply.outer(shape, s) if shape.ndim > 1 or shape.size > 1 else s
+    theta = np.array([np.exp(-d * np.pi ** 2 * t) * shape for t in taus])
+    return {"x": x, "tau": taus, "theta": theta, "source": "exact formula"}
+
+
+def fd_solve_3d(case, n=41, n_out=6, bi=None):
+    """Explicit finite-difference solution on an n x n x n grid, theta[t, z, y, x]. Same scheme as fd_solve, time step 0.1 dx^2."""
+    Bi = case.Bi if bi is None else bi
+    x = np.linspace(0.0, 1.0, n)
+    dx = x[1] - x[0]
+    steps = int(np.ceil(case.tau_end / (0.1 * dx * dx)))
+    lam = case.tau_end / steps / dx ** 2
+    ZZ, YY, XX = np.meshgrid(x, x, x, indexing="ij")
+    U = ic_values(case, np.stack([XX.ravel(), YY.ravel(), ZZ.ravel()], axis=1), np).reshape(n, n, n).astype(float)
+
+    def face(ax, i):
+        idx = [slice(None)] * 3
+        idx[ax] = i
+        return tuple(idx)
+
+    def fix(U):
+        for side in case.sides:
+            kind, val = case.bc[side]
+            if kind == "dirichlet":
+                axis, pos, _ = SIDE_INFO[side]
+                U[face(2 - axis, 0 if pos == 0.0 else -1)] = val
+
+    fix(U)
+    frames = [U.copy()]
+    targets = _out_steps(steps, n_out)
+    nxt = 0
+    for s in range(1, steps + 1):
+        P = np.zeros((n + 2,) * 3)
+        P[1:-1, 1:-1, 1:-1] = U
+        for side in case.sides:
+            axis, pos, _ = SIDE_INFO[side]
+            ax = 2 - axis
+            lo = pos == 0.0
+            b, inner = U[face(ax, 0 if lo else -1)], U[face(ax, 1 if lo else -2)]
+            g = inner - 2.0 * dx * Bi * b if case.bc[side][0] == "robin" else inner
+            idx = [slice(1, -1)] * 3
+            idx[ax] = 0 if lo else -1
+            P[tuple(idx)] = g
+        lap = -6.0 * U
+        for ax in range(3):
+            hi, lo_ = [slice(1, -1)] * 3, [slice(1, -1)] * 3
+            hi[ax], lo_[ax] = slice(2, None), slice(0, -2)
+            lap = lap + P[tuple(hi)] + P[tuple(lo_)]
+        U = U + lam * lap
+        fix(U)
+        while nxt < len(targets) and s == targets[nxt]:
+            frames.append(U.copy())
+            nxt += 1
+    while len(frames) < n_out:
+        frames.append(U.copy())
+    return {"x": x, "tau": np.linspace(0.0, case.tau_end, n_out), "theta": np.array(frames),
+            "source": f"finite difference, {n}^3 points"}
+
+
 def reference_solution(case, n=101, n_out=6):
     """Exact formula where one exists, otherwise the finite-difference solver."""
-    if case.name == "rod_sine":
-        x = np.linspace(0.0, 1.0, n)
-        taus = np.linspace(0.0, case.tau_end, n_out)
-        theta = np.array([analytic_rod_sine(x, t) for t in taus])
-        return {"x": x, "tau": taus, "theta": theta, "source": "exact formula"}
-    return fd_solve(case, n, n_out)
+    if case.name in ("rod_sine", "block_sine"):
+        return analytic_sine(case, n, n_out)
+    return fd_solve_3d(case, n, n_out) if case.dim == 3 else fd_solve(case, n, n_out)
 
 
 def make_eval_set(ref, case, stride=1):
     """Turn a reference solution into test points X (columns x[, y], tau) and values y."""
+    from .metrics import _space_time_points
     xs, taus = ref["x"][::stride], ref["tau"]
-    if case.dim == 1:
-        TT, XX = np.meshgrid(taus, xs, indexing="ij")
-        X = np.stack([XX.ravel(), TT.ravel()], axis=1)
-        y = ref["theta"][:, ::stride].ravel()
-    else:
-        TT, YY, XX = np.meshgrid(taus, xs, xs, indexing="ij")
-        X = np.stack([XX.ravel(), YY.ravel(), TT.ravel()], axis=1)
-        y = ref["theta"][:, ::stride, ::stride].ravel()
+    X = _space_time_points(case, xs, taus)
+    y = ref["theta"][(slice(None),) + (slice(None, None, stride),) * case.dim].ravel()
     return X.astype(np.float32), y.astype(np.float32)
 
 

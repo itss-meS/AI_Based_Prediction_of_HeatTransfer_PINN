@@ -18,7 +18,7 @@ The last cell prints a PASS or FAIL list. The saved notebook in this folder alre
 
 | Path | What it does |
 | --- | --- |
-| `thermopinn/case.py` | Defines a test problem: shape, edge conditions, starting temperature, optional Biot range. Five ready-made cases. |
+| `thermopinn/case.py` | Defines a test problem: shape, edge conditions, starting temperature, optional Biot range. Seven ready-made cases (rod, plate, 3D block, and Biot-number versions). |
 | `thermopinn/model.py` | The neural network (plain tanh network, 4 layers of 64) and weight export to JSON. |
 | `thermopinn/physics.py` | The four loss terms: heat equation, starting temperature, edge conditions, energy balance. |
 | `thermopinn/train.py` | Training loop. One process, or several processes that average gradients every step. Benchmark helper. |
@@ -71,10 +71,11 @@ Notes: several processes (`procs > 1`) always train on the CPU, and `device="cud
 
 ## Honest limits of this layer
 
-- Only a rod (1D) and a plate (2D) with a rectangular shape. No 3D block, cylinder or STL upload yet.
+- Rod (1D), plate (2D) and cube (3D), all with straight faces. No cylinder, holes or STL upload yet. The C++ solver covers 1D and 2D only; the 3D reference is the Python solver.
 - Training is Adam, then an optional L-BFGS polish (`lbfgs_steps`). The polish runs in one process and is not part of the speed benchmark, which uses Adam only so every setup does the same work.
 - Built-in fixed edges use `theta = ic + (tau/tau_end) * x * net`, which keeps the starting temperature exact. On the plate the Gaussian tail at the cold edge is 1.7e-4, so that edge equals the starting tail, not exactly zero.
-- `time_power=2` draws more sample times near `tau = 0`. On the plate it lowered the error and the early-time energy spike (table below). It was not re-tested on the rods.
+- `time_power=2` draws more sample times near `tau = 0`. On the plate it lowered the error and the early-time energy spike (table below). On the mixed-edge rod (3 seeds) it lowered the error from 0.30% to 0.22% and the rate-form gap from 45% to 14%, but raised the total-form gap from 1.3% to 2.9%, so it is a trade there and stays off by default.
+- When both faces of an axis are built in, the factor is `4x(1-x)` so its peak is 1. Without that scaling the network had to output about 64 times larger values, and the cube trained to only 12-18% error with Adam. With it, the cube reaches 0.2% with Adam alone.
 - The edge weight matters a lot. With the edge-condition weight at 5, the plate error was about 5% and its total energy gap about 12%. At 200 the plate reached about 1.5% and the rods 0.02% to 0.3%. 1000 was worse than 200 (3.9% on the plate), so the value is tuned, not a rule. Wider networks (128 neurons) and more fixed points for L-BFGS did not help, and sampling more times near the start gave no gain.
 - The energy balance is checked two ways. The total form (heat stored since the start against heat that has left through the edges) is the one that is scored. The rate form compares slopes in time and still shows a spike of up to about 45% at the very first instant, even when the temperature field is 0.3% off. Both are plotted in the notebook.
 - The material values in `data/materials.csv` start as starter numbers. Replace them with the checked table (format and a check command are in `data/README.md`). The notebook loads that file and never overwrites it.
@@ -93,10 +94,21 @@ Notes: several processes (`procs > 1`) always train on the CPU, and `device="cud
 
 One network for Bi from 0.01 to 10 (`benchmarks/bi_study.py`, one seed): rod 0.6% to 1.8% error, plate 1.2% to 2.1%, each checked at Bi = 0.0125, 0.1, 1, 3.6, 10. The plate energy gap is 3% to 12%. On the rod the relative gap is not meaningful at Bi <= 0.1, where almost no heat leaves; read the absolute gap (at most 0.004 against about 0.25 of initial heat).
 
+## 3D block results
+
+Cube, 41-point finite-difference reference (checked: 2e-4 against the exact formula, 0.35% heat-balance gap, 0.03% against an 81-point grid). Three seeds each (`benchmarks/block_study_*.json`).
+
+| Case | Training | Relative error | Energy gap, total form |
+| --- | --- | --- | --- |
+| `block_sine` (all faces at ambient, exact answer) | 3000 Adam + 100 L-BFGS | 0.09%, 0.09%, 0.10% | 0.2% to 0.3% |
+| `block_spot` (left cold, right convective, rest insulated) | 2000 Adam + 2000 L-BFGS, `time_power=2` | 1.12%, 1.33%, 1.67% | 2.0%, 1.6%, 3.2% |
+
+For `block_spot` the long L-BFGS polish is what makes the difference. With 100 steps the error was 6.4%, with 800 steps 2.1% to 3.5% (one seed above 3%), and with 2000 steps 1.1% to 1.7%. More sample points and a wider network did not help. A run takes about 15 minutes on one CPU core.
+
 ## Next steps
 
 1. Check the material table and add test cases from textbooks.
-2. 3D block and cylinder cases.
+2. Cylinder and other shapes.
 3. Domain decomposition: one small network per region with matching conditions at the borders.
 4. GPU timing on Colab or Kaggle.
 5. Website: read `outputs/*.npz` and `outputs/*_weights.json`.
