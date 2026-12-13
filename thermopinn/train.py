@@ -16,7 +16,8 @@ import torch
 import torch.distributed as dist
 import torch.multiprocessing as mp
 
-from .case import ic_values
+from .case import SIDE_INFO, ic_values
+from . import physics
 from .metrics import evaluate
 from .model import MLP
 from .physics import default_quad, total_loss
@@ -42,8 +43,10 @@ class TrainConfig:
     scaling: str = "strong"    # strong: split the same total work; weak: every process keeps the full batch
     device: str = "cpu"        # "cpu" or "cuda"
     hard_ic: bool = True       # build the starting temperature into the network output (more reliable)
+    hard_dirichlet: bool = True  # also build fixed-temperature edges in exactly (only where the starting temperature already matches)
     lbfgs_steps: int = 0       # L-BFGS polish after Adam (0 = off). Single process, not part of the benchmark
     lbfgs_scale: int = 2       # the polish uses this many times more points per step, and keeps them fixed
+    time_power: float = 1.0    # times are drawn as tau_end * u**time_power; above 1 puts more points near tau = 0
 
 
 @dataclass
@@ -57,32 +60,48 @@ class TrainResult:
     polish_time: float = 0.0   # seconds spent in the L-BFGS polish (not included in train_time)
 
 
-def _cpu_seconds():
-    try:
-        import resource
-        a, b = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
-        return a.ru_utime + a.ru_stime + b.ru_utime + b.ru_stime
-    except ImportError:                      # Windows has no resource module
-        return time.process_time()
-
-
 def _free_port():
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
 
 
+def _compatible_dirichlet_sides(case, tol=1e-3):
+    """Fixed-temperature edges where the starting temperature already equals the fixed value (so building it in is exact)."""
+    import numpy as np
+    out = []
+    g = (np.arange(64) + 0.5) / 64
+    for side in case.sides:
+        kind, val = case.bc[side]
+        if kind != "dirichlet":
+            continue
+        axis, pos, _ = SIDE_INFO[side]
+        X = np.zeros((64 if case.dim > 1 else 1, case.dim))
+        X[:, axis] = pos
+        for a in range(case.dim):
+            if a != axis:
+                X[:, a] = g
+        if np.max(np.abs(ic_values(case, X, np) - val)) < tol:
+            out.append((axis, pos))
+    return out
+
+
 def build_model(case, cfg):
     """The network for this case. With hard_ic the starting temperature is part of the output."""
-    m = MLP(case.dim + 1, cfg.hidden, cfg.layers, case.tau_end)
+    m = MLP(case.n_in, cfg.hidden, cfg.layers, case.tau_end, n_space=case.dim, bi_range=case.bi_range)
     if cfg.hard_ic:
         m.ic_fn = lambda X, case=case: ic_values(case, X, torch)
-        m.meta = {"hard_ic": True, "ic": case.ic}
+        if cfg.hard_dirichlet:
+            m.hard_dirichlet = _compatible_dirichlet_sides(case)
+        m.meta = {"hard_ic": True, "ic": case.ic, "hard_dirichlet": [list(t) for t in m.hard_dirichlet]}
+    if case.parametric:
+        m.meta["bi_range"] = list(case.bi_range)
     return m
 
 
 def _train_loop(case, cfg, eval_set, rank=0, world=1):
     torch.set_num_threads(cfg.threads)
+    physics.TIME_POWER = cfg.time_power
     dev = torch.device(cfg.device)
     torch.manual_seed(cfg.seed)                          # same starting weights in every process
     model = build_model(case, cfg).to(dev)
@@ -114,6 +133,8 @@ def _train_loop(case, cfg, eval_set, rank=0, world=1):
                 i += n
         opt.step()
         sched.step()
+        if dev.type == "cuda":
+            torch.cuda.synchronize()                     # the GPU runs ahead of Python, so wait before stopping the clock
         train_time += time.perf_counter() - t0
 
         if rank == 0 and (step == 1 or step % cfg.eval_every == 0 or step == cfg.steps):
@@ -132,6 +153,7 @@ def polish(model, case, cfg, eval_set, history):
     Returns the seconds spent. Adds one record to `history`.
     """
     dev = next(model.parameters()).device
+    physics.TIME_POWER = cfg.time_power
     s = cfg.lbfgs_scale
     batch = {
         "n_pde": cfg.n_pde * s, "n_ic": cfg.n_ic * s, "n_bc": cfg.n_bc * s,
@@ -154,6 +176,8 @@ def polish(model, case, cfg, eval_set, history):
 
     t0 = time.perf_counter()
     opt.step(closure)
+    if dev.type == "cuda":
+        torch.cuda.synchronize()
     dt = time.perf_counter() - t0
     rec = {"step": history[-1]["step"] if history else 0, "train_time": history[-1]["train_time"] if history else 0.0,
            "polish": True, "loss": last["loss"]}
@@ -166,9 +190,13 @@ def polish(model, case, cfg, eval_set, history):
 
 def _worker(rank, world, case, cfg, eval_set, port, outpath):
     dist.init_process_group("gloo", init_method=f"tcp://127.0.0.1:{port}", rank=rank, world_size=world)
+    c0 = time.process_time()
     model, history, train_time = _train_loop(case, cfg, eval_set, rank, world)
+    cpu = torch.tensor([time.process_time() - c0], dtype=torch.float64)
+    dist.all_reduce(cpu)                                 # CPU seconds of all workers added up
     if rank == 0:
-        torch.save({"state": model.state_dict(), "history": history, "train_time": train_time}, outpath)
+        torch.save({"state": model.state_dict(), "history": history, "train_time": train_time,
+                    "cpu": float(cpu)}, outpath)
     dist.barrier()
     dist.destroy_process_group()
 
@@ -176,9 +204,15 @@ def _worker(rank, world, case, cfg, eval_set, port, outpath):
 def train(case, cfg=None, eval_set=None):
     """Train a network for `case`. eval_set = (X, y) from reference.make_eval_set, used to track accuracy."""
     cfg = cfg or TrainConfig()
-    wall0, cpu0 = time.perf_counter(), _cpu_seconds()
+    if cfg.device != "cpu" and cfg.procs > 1:
+        raise ValueError("several processes (procs > 1) train on the CPU. For the GPU use procs=1.")
+    if cfg.device == "cuda" and not torch.cuda.is_available():
+        raise RuntimeError("device='cuda' was asked for, but this PyTorch cannot see a GPU "
+                           f"(torch {torch.__version__}). See the GPU section of the README.")
+    wall0, cpu0 = time.perf_counter(), time.process_time()
     if cfg.procs <= 1:
         model, history, train_time = _train_loop(case, cfg, eval_set)
+        worker_cpu = 0.0
     else:
         fd, out = tempfile.mkstemp(suffix=".pt")
         os.close(fd)
@@ -187,8 +221,8 @@ def train(case, cfg=None, eval_set=None):
         os.remove(out)
         model = build_model(case, cfg)
         model.load_state_dict(ck["state"])
-        history, train_time = ck["history"], ck["train_time"]
-    wall_train, cpu_train = time.perf_counter() - wall0, _cpu_seconds() - cpu0
+        history, train_time, worker_cpu = ck["history"], ck["train_time"], ck["cpu"]
+    wall_train, cpu_train = time.perf_counter() - wall0, time.process_time() - cpu0 + worker_cpu
     polish_time = 0.0
     if cfg.lbfgs_steps > 0:
         model = model.to(torch.device(cfg.device))
@@ -204,23 +238,28 @@ def time_to_target(history, target):
     return None
 
 
-def benchmark(case, cfg, procs_list, eval_set, target=0.05, verbose=True):
+def benchmark(case, cfg, procs_list, eval_set, target=0.05, verbose=True, repeats=1):
     """
     Run the same training with different numbers of processes and compare.
     Same seed, same total points per step, same optimiser, same number of steps.
+    With repeats > 1 every setting runs that many times: train_time is the median and
+    time_spread is the largest minus the smallest.
     """
     rows = []
     for p in procs_list:
-        res = train(case, replace(cfg, procs=p), eval_set)
+        runs = sorted((train(case, replace(cfg, procs=p), eval_set) for _ in range(repeats)), key=lambda r: r.train_time)
+        res = runs[len(runs) // 2]
         last = res.history[-1]
+        times = [r.train_time for r in runs]
         rows.append({
-            "procs": p, "train_time": res.train_time, "wall_time": res.wall_time,
-            "cpu_seconds": res.cpu_seconds, "cores_busy": res.cpu_seconds / res.wall_time,
+            "procs": p, "train_time": res.train_time, "time_spread": max(times) - min(times), "times": times,
+            "wall_time": res.wall_time, "cpu_seconds": res.cpu_seconds, "cores_busy": res.cpu_seconds / res.wall_time,
             "final_rel_l2": last.get("rel_l2"), "time_to_target": time_to_target(res.history, target),
             "history": res.history,
         })
         if verbose:
-            print(f"procs={p}: train {res.train_time:.1f} s, final error {last.get('rel_l2'):.4f}")
+            print(f"procs={p}: train {res.train_time:.1f} s (spread {rows[-1]['time_spread']:.1f} s), "
+                  f"final error {last.get('rel_l2'):.4f}, cores busy {rows[-1]['cores_busy']:.2f}")
     base = rows[0]
     for r in rows:
         r["speedup"] = base["train_time"] / r["train_time"]

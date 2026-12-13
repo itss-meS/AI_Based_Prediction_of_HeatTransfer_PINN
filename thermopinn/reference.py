@@ -14,13 +14,14 @@ def _out_steps(steps, n_out):
     return [int(np.floor(k * steps / (n_out - 1) + 0.5)) for k in range(1, n_out)]
 
 
-def fd_solve(case, n=101, n_out=6):
+def fd_solve(case, n=101, n_out=6, bi=None):
     """
     Explicit finite-difference solution on an n-point (n x n) grid.
     Returns {"x": grid, "tau": times, "theta": array (n_out, n) or (n_out, n, n)}.
-    The C++ solver in cpp/fd_solver.cpp uses exactly the same scheme.
+    bi overrides case.Bi. The C++ solver in cpp/fd_solver.cpp uses exactly the same scheme.
     """
     d = case.dim
+    Bi = case.Bi if bi is None else bi
     x = np.linspace(0.0, 1.0, n)
     dx = x[1] - x[0]
     steps = int(np.ceil(case.tau_end / (0.2 * dx * dx)))
@@ -43,7 +44,7 @@ def fd_solve(case, n=101, n_out=6):
 
     def ghost(U, side):
         inner, b = edge(U, side)
-        return inner - 2.0 * dx * case.Bi * b if case.bc[side][0] == "robin" else inner
+        return inner - 2.0 * dx * Bi * b if case.bc[side][0] == "robin" else inner
 
     def fix(U):
         for side in case.sides:
@@ -110,3 +111,16 @@ def make_eval_set(ref, case, stride=1):
         X = np.stack([XX.ravel(), YY.ravel(), TT.ravel()], axis=1)
         y = ref["theta"][:, ::stride, ::stride].ravel()
     return X.astype(np.float32), y.astype(np.float32)
+
+
+def make_eval_set_bi(case, bis, n=101, n_out=6, stride=1):
+    """Test points for a Biot-number network: finite difference at each Bi. Returns X (last column Bi), y, [(bi, slice)]."""
+    Xs, ys, groups, start = [], [], [], 0
+    for bi in bis:
+        ref = fd_solve(case, n, n_out, bi=bi)
+        X, y = make_eval_set(ref, case, stride)
+        Xs.append(np.concatenate([X, np.full((len(X), 1), bi, dtype=np.float32)], axis=1))
+        ys.append(y)
+        groups.append((bi, slice(start, start + len(y))))
+        start += len(y)
+    return np.concatenate(Xs), np.concatenate(ys), groups

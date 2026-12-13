@@ -26,7 +26,19 @@ def evaluate(model, X, y):
     return rel_l2(pred, y), float(np.max(np.abs(pred - y)))
 
 
-def predict_field(model, case, ref):
+def _with_bi(X, case, bi):
+    if not case.parametric:
+        return X
+    return np.concatenate([X, np.full((len(X), 1), case.Bi if bi is None else bi)], axis=1)
+
+
+def evaluate_by_bi(model, X, y, groups):
+    """Relative error for each Biot number. groups = [(bi, slice), ...] from reference.make_eval_set_bi."""
+    pred = predict(model, X)
+    return {bi: rel_l2(pred[sl], y[sl]) for bi, sl in groups}
+
+
+def predict_field(model, case, ref, bi=None):
     """Network answer on the same grid and times as a reference solution (same shape as ref['theta'])."""
     x, taus = ref["x"], ref["tau"]
     if case.dim == 1:
@@ -35,10 +47,10 @@ def predict_field(model, case, ref):
     else:
         TT, YY, XX = np.meshgrid(taus, x, x, indexing="ij")
         X = np.stack([XX.ravel(), YY.ravel(), TT.ravel()], axis=1)
-    return predict(model, X.astype(np.float32)).reshape(ref["theta"].shape)
+    return predict(model, _with_bi(X, case, bi).astype(np.float32)).reshape(ref["theta"].shape)
 
 
-def energy_balance_integral(model, case, K=101):
+def energy_balance_integral(model, case, K=101, bi=None):
     """
     Integral form of the energy check. Compares the heat stored since the start,
     E(tau) - E(0), with the heat that has left through the edges, the running integral of the flux.
@@ -56,10 +68,14 @@ def energy_balance_integral(model, case, K=101):
     M = grid.shape[0]
     with torch.enable_grad():
         taus = torch.linspace(0.0, case.tau_end, K, device=dev).reshape(-1, 1).requires_grad_(True)
-        _, flux = energy_terms(model, case, taus, G)
+        bis = torch.full_like(taus, case.Bi if bi is None else bi).detach()
+        _, flux = energy_terms(model, case, taus, G, bis)
     with torch.no_grad():
         t = taus.detach()
-        Xi = torch.cat([grid.repeat(K, 1), t.repeat_interleave(M, 0)], dim=1)
+        cols = [grid.repeat(K, 1), t.repeat_interleave(M, 0)]
+        if case.parametric:
+            cols.append(bis.repeat_interleave(M, 0))
+        Xi = torch.cat(cols, dim=1)
         E = model(Xi).view(K, M).mean(1)
     t = t.cpu().numpy().ravel()
     flux = flux.detach().cpu().numpy()
@@ -69,10 +85,11 @@ def energy_balance_integral(model, case, K=101):
     return t, dE, out, gap
 
 
-def energy_balance(model, case, K=25):
+def energy_balance(model, case, K=25, bi=None):
     """Rate of change of stored heat and heat flow out through the edges at K times. They should match."""
     dev = next(model.parameters()).device
     with torch.enable_grad():
         taus = torch.linspace(0.0, case.tau_end, K, device=dev).reshape(-1, 1).requires_grad_(True)
-        dE, flux = energy_terms(model, case, taus, default_quad(case))
+        bis = torch.full_like(taus, case.Bi if bi is None else bi).detach()
+        dE, flux = energy_terms(model, case, taus, default_quad(case), bis)
     return taus.detach().cpu().numpy().ravel(), dE.detach().cpu().numpy(), flux.detach().cpu().numpy()

@@ -23,6 +23,7 @@ class Case:
     ic       {"type": "sine" | "gaussian" | "zero", ...}
     tau_end  last scaled time
     Bi       Biot number  h*L/k  (used by every convective side)
+    bi_range (low, high): the network also takes Bi as an input, sampled log-uniformly in this range
     """
     name: str
     dim: int
@@ -31,6 +32,15 @@ class Case:
     tau_end: float = 0.1
     Bi: float = 5.0
     description: str = ""
+    bi_range: tuple = None
+
+    @property
+    def parametric(self):
+        return self.bi_range is not None
+
+    @property
+    def n_in(self):
+        return self.dim + 1 + int(self.parametric)
 
     @property
     def sides(self):
@@ -41,6 +51,9 @@ class Case:
         for s in self.sides:
             assert s in self.bc, f"missing boundary condition for {s}"
             assert self.bc[s][0] in KINDS, f"unknown kind for {s}: {self.bc[s][0]}"
+        if self.parametric:
+            assert 0 < self.bi_range[0] < self.bi_range[1], "bi_range must be 0 < low < high"
+            assert any(self.bc[x][0] == "robin" for x in self.sides), "bi_range needs a convective side"
         return self
 
 
@@ -87,6 +100,21 @@ def presets():
             ic={"type": "gaussian", "center": [0.5, 0.5], "sigma": 0.12, "amp": 1.0},
             tau_end=0.06, Bi=5.0,
             description="Plate with a hot spot in the middle: left edge fixed cold, right edge cooled by air, top and bottom insulated.",
+        ),
+        Case(
+            name="rod_mixed_bi", dim=1,
+            bc={"left": ("neumann", 0.0), "right": ("robin", 0.0)},
+            ic={"type": "gaussian", "center": [0.4], "sigma": 0.1, "amp": 1.0},
+            tau_end=0.1, Bi=5.0, bi_range=(0.01, 10.0),
+            description="rod_mixed with the Biot number as an input, so one network covers copper to concrete.",
+        ),
+        Case(
+            name="plate_spot_bi", dim=2,
+            bc={"left": ("dirichlet", 0.0), "right": ("robin", 0.0),
+                "bottom": ("neumann", 0.0), "top": ("neumann", 0.0)},
+            ic={"type": "gaussian", "center": [0.5, 0.5], "sigma": 0.12, "amp": 1.0},
+            tau_end=0.06, Bi=5.0, bi_range=(0.01, 10.0),
+            description="plate_spot with the Biot number as an input.",
         ),
     ]
     return {c.name: c.check() for c in cases}

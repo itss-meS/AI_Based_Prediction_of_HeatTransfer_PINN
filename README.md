@@ -18,7 +18,7 @@ The last cell prints a PASS or FAIL list. The saved notebook in this folder alre
 
 | Path | What it does |
 | --- | --- |
-| `thermopinn/case.py` | Defines a test problem: shape, edge conditions, starting temperature. Three ready-made cases. |
+| `thermopinn/case.py` | Defines a test problem: shape, edge conditions, starting temperature, optional Biot range. Five ready-made cases. |
 | `thermopinn/model.py` | The neural network (plain tanh network, 4 layers of 64) and weight export to JSON. |
 | `thermopinn/physics.py` | The four loss terms: heat equation, starting temperature, edge conditions, energy balance. |
 | `thermopinn/train.py` | Training loop. One process, or several processes that average gradients every step. Benchmark helper. |
@@ -32,12 +32,14 @@ The last cell prints a PASS or FAIL list. The saved notebook in this folder alre
 ## The idea in short
 
 Everything is scaled: `theta = (T - T_ambient) / (T_hot - T_ambient)`, position divided by plate length, and `tau = alpha * t / L^2`.
-Because of this, one trained network works for every material. The material only decides how many real minutes one unit of `tau` lasts.
+For fixed-temperature and insulated edges, one trained network works for every material, because the material only decides how many real minutes one unit of `tau` lasts.
+A convective edge also depends on the Biot number `Bi = h L / k`, which differs per material. A network trained at one Bi is valid only at that Bi. The `*_bi` cases take `Bi` as a fourth input (sampled between 0.01 and 10), so one network covers that range.
 
 The network takes `(x, y, tau)` and returns `theta`. It is trained so that it:
 
 1. obeys the heat equation `theta_tau = theta_xx + theta_yy` at random points,
 2. starts from the given temperature (built into the output, so `tau = 0` is exact),
+   and where a fixed-temperature edge already matches the starting temperature, that edge is built in too (`hard_dirichlet`), so it is exact on that edge and needs no loss term,
 3. obeys the edge conditions (fixed temperature, insulated, or convective with `d(theta)/dn = -Bi * theta`),
 4. conserves energy: the change of stored heat equals the heat flowing through the edges.
 
@@ -71,11 +73,25 @@ Notes: several processes (`procs > 1`) always train on the CPU, and `device="cud
 
 - Only a rod (1D) and a plate (2D) with a rectangular shape. No 3D block, cylinder or STL upload yet.
 - Training is Adam, then an optional L-BFGS polish (`lbfgs_steps`). The polish runs in one process and is not part of the speed benchmark, which uses Adam only so every setup does the same work.
+- Built-in fixed edges use `theta = ic + (tau/tau_end) * x * net`, which keeps the starting temperature exact. On the plate the Gaussian tail at the cold edge is 1.7e-4, so that edge equals the starting tail, not exactly zero.
+- `time_power=2` draws more sample times near `tau = 0`. On the plate it lowered the error and the early-time energy spike (table below). It was not re-tested on the rods.
 - The edge weight matters a lot. With the edge-condition weight at 5, the plate error was about 5% and its total energy gap about 12%. At 200 the plate reached about 1.5% and the rods 0.02% to 0.3%. 1000 was worse than 200 (3.9% on the plate), so the value is tuned, not a rule. Wider networks (128 neurons) and more fixed points for L-BFGS did not help, and sampling more times near the start gave no gain.
 - The energy balance is checked two ways. The total form (heat stored since the start against heat that has left through the edges) is the one that is scored. The rate form compares slopes in time and still shows a spike of up to about 45% at the very first instant, even when the temperature field is 0.3% off. Both are plotted in the notebook.
 - The material values in `data/materials.csv` start as starter numbers. Replace them with the checked table (format and a check command are in `data/README.md`). The notebook loads that file and never overwrites it.
 - Process-level parallelism uses `gloo` on the CPU. GPU training works by setting `device="cuda"` but has not been timed here.
 - Speedup numbers depend on the machine. The notebook prints the numbers for the machine it runs on.
+
+## Plate results, three seeds, same settings
+
+3000 Adam steps, 4096 points, 200 L-BFGS steps, mean over seeds 1 to 3 (`benchmarks/corrections_study_*.json`).
+
+| Setting | Relative error | Energy gap, total form | Rate-form gap at tau = 0 |
+| --- | --- | --- | --- |
+| Original | 1.60% +- 0.07 | 2.4% (worst 3.0%) | 0.18 |
+| Hard cold edge | 1.03% +- 0.07 | 3.2% (worst 4.2%) | 0.20 |
+| Hard cold edge + early time points | 0.83% +- 0.04 | 2.3% (worst 3.1%) | 0.03 |
+
+One network for Bi from 0.01 to 10 (`benchmarks/bi_study.py`, one seed): rod 0.6% to 1.8% error, plate 1.2% to 2.1%, each checked at Bi = 0.0125, 0.1, 1, 3.6, 10. The plate energy gap is 3% to 12%. On the rod the relative gap is not meaningful at Bi <= 0.1, where almost no heat leaves; read the absolute gap (at most 0.004 against about 0.25 of initial heat).
 
 ## Next steps
 
