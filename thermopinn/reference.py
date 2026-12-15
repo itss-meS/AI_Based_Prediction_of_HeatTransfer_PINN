@@ -104,6 +104,31 @@ def analytic_sine(case, n, n_out):
     return {"x": x, "tau": taus, "theta": theta, "source": "exact formula"}
 
 
+_trapz = getattr(np, "trapezoid", None) or np.trapz
+
+
+def analytic_gaussian_dirichlet(case, n, n_out, modes=400):
+    """
+    Exact answer when every face is held at 0 and the start is the Gaussian blob: the problem separates into one
+    1D problem per axis, theta = prod_i g_i(x_i, tau) with g_i = sum_m b_m exp(-m^2 pi^2 tau) sin(m pi x).
+    """
+    d, sig = case.dim, case.ic["sigma"]
+    x = np.linspace(0.0, 1.0, n)
+    taus = np.linspace(0.0, case.tau_end, n_out)
+    xq = np.linspace(0.0, 1.0, 4001)
+    m = np.arange(1, modes + 1)
+    prof = []
+    for c in case.ic["center"]:
+        g = case.ic.get("amp", 1.0) ** (1.0 / d) * np.exp(-((xq - c) ** 2) / (2.0 * sig * sig))
+        sin_q = np.sin(np.pi * np.outer(m, xq))
+        b = 2.0 * _trapz(sin_q * g, xq, axis=1)
+        sin_x = np.sin(np.pi * np.outer(m, x))
+        prof.append(np.array([(b * np.exp(-(m * np.pi) ** 2 * t)) @ sin_x for t in taus]))   # [t, x]
+    letters = "zyx"[-d:]
+    theta = np.einsum(",".join("t" + c for c in letters) + "->t" + letters, *prof[::-1])
+    return {"x": x, "tau": taus, "theta": theta, "source": "exact series"}
+
+
 def fd_solve_3d(case, n=41, n_out=6, bi=None):
     """Explicit finite-difference solution on an n x n x n grid, theta[t, z, y, x]. Same scheme as fd_solve, time step 0.1 dx^2."""
     Bi = case.Bi if bi is None else bi
@@ -162,6 +187,8 @@ def reference_solution(case, n=101, n_out=6):
     """Exact formula where one exists, otherwise the finite-difference solver."""
     if case.name in ("rod_sine", "block_sine"):
         return analytic_sine(case, n, n_out)
+    if case.name == "block_center":
+        return analytic_gaussian_dirichlet(case, n, n_out)
     return fd_solve_3d(case, n, n_out) if case.dim == 3 else fd_solve(case, n, n_out)
 
 

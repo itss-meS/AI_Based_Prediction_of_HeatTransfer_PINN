@@ -18,12 +18,13 @@ The last cell prints a PASS or FAIL list. The saved notebook in this folder alre
 
 | Path | What it does |
 | --- | --- |
-| `thermopinn/case.py` | Defines a test problem: shape, edge conditions, starting temperature, optional Biot range. Seven ready-made cases (rod, plate, 3D block, and Biot-number versions). |
+| `thermopinn/case.py` | Defines a test problem: shape, edge conditions, starting temperature, optional Biot range. Eight ready-made cases (rod, plate, 3D block, and Biot-number versions). |
 | `thermopinn/model.py` | The neural network (plain tanh network, 4 layers of 64) and weight export to JSON. |
 | `thermopinn/physics.py` | The four loss terms: heat equation, starting temperature, edge conditions, energy balance. |
 | `thermopinn/train.py` | Training loop. One process, or several processes that average gradients every step. Benchmark helper. |
 | `thermopinn/reference.py` | Exact formula and finite-difference solver, used to check the network. |
 | `thermopinn/cpp_ref.py`, `cpp/fd_solver.cpp` | The same finite-difference solver in C++ with OpenMP. |
+| `thermopinn/viz3d.py` | Interactive 3D view of the block (rotatable volume, time slider). Needs `plotly`. |
 | `thermopinn/metrics.py` | Relative error, energy balance check, helpers to evaluate the network on a grid. |
 | `thermopinn/materials.py`, `data/materials.csv` | Material table and the conversion from scaled time to real seconds. |
 | `notebooks/` | The test notebook. |
@@ -94,6 +95,10 @@ Notes: several processes (`procs > 1`) always train on the CPU, and `device="cud
 
 One network for Bi from 0.01 to 10 (`benchmarks/bi_study.py`, one seed): rod 0.6% to 1.8% error, plate 1.2% to 2.1%, each checked at Bi = 0.0125, 0.1, 1, 3.6, 10. The plate energy gap is 3% to 12%. On the rod the relative gap is not meaningful at Bi <= 0.1, where almost no heat leaves; read the absolute gap (at most 0.004 against about 0.25 of initial heat).
 
+## 3D block view
+
+Open `outputs/block_spot_3d.html` in a browser (it works offline). It shows the hot-spot cube as a glowing volume in 3D space: network, finite difference and absolute error side by side, drag to rotate, scroll to zoom, slider for time. The temperature colour range follows the peak at each time, shown on the slider. The notebook creates the same file. Install the extra package with `pip install plotly`.
+
 ## 3D block results
 
 Cube, 41-point finite-difference reference (checked: 2e-4 against the exact formula, 0.35% heat-balance gap, 0.03% against an 81-point grid). Three seeds each (`benchmarks/block_study_*.json`).
@@ -104,6 +109,39 @@ Cube, 41-point finite-difference reference (checked: 2e-4 against the exact form
 | `block_spot` (left cold, right convective, rest insulated) | 2000 Adam + 2000 L-BFGS, `time_power=2` | 1.12%, 1.33%, 1.67% | 2.0%, 1.6%, 3.2% |
 
 For `block_spot` the long L-BFGS polish is what makes the difference. With 100 steps the error was 6.4%, with 800 steps 2.1% to 3.5% (one seed above 3%), and with 2000 steps 1.1% to 1.7%. More sample points and a wider network did not help. A run takes about 15 minutes on one CPU core.
+
+## Cube heated at the centre, any solid
+
+Case `block_center`: a cube with a hot core, all six faces held at room temperature. Because every face is fixed, one trained network serves every solid; the material only sets the time scale (seconds = tau * L^2 / alpha).
+
+- Reference: an exact sine series (`reference.analytic_gaussian_dirichlet`), within 2.6e-4 of the 41-point finite-difference solver.
+- Shipped model: 2000 Adam + 3000 L-BFGS (`lbfgs_scale=2`, `time_power=2`): 0.378% error, 0.78% total-form energy gap. One seed. The other settings tried are in `benchmarks/block_center_study.json`.
+- `outputs/cube_material_page.html` opens offline in a browser. Pick a solid, cube size, core and room temperature; it shows the network, the exact answer and the difference in real mm, degrees C and seconds. It covers tau 0 to 0.05, which is not yet fully cooled, and lists solids only (no Water or Air).
+- The cube starts with a hot core and has no continuing heat source. A heater that stays on would need a source term in the equation.
+
+## Parallel benchmark
+
+Results (`plate_spot`, 3000 Adam steps, 4096 points per step, 2-core CPU, median of 3 repeats)
+
+| Setting | Time (s) | Speedup | Efficiency | Cores busy | Peak memory (MB) | Final error |
+|---|---|---|---|---|---|---|
+| sequential, 1 thread | 357 (spread 23) | 1.00 | 1.00 | 0.99 | 837 | 1.36% |
+| sequential, 2 threads | 226 (spread 5) | 1.58 | 0.79 | 1.98 | 843 | 1.35% |
+| data-parallel, 2 processes, same total work | 213 (spread 8) | 1.68 | 0.84 | 1.80 | 1519 | 1.51% |
+| data-parallel, 2 processes, each keeps the full batch (1 run) | 422 | 1.69 (scaled) | 0.85 (T1/Tp = 0.85) | 1.81 | 1692 | 1.07% |
+
+What it shows:
+- Two processes train 1.68 times faster than one thread, at 84% efficiency. A single process that uses both cores through threads gets 1.58 times, so on 2 cores the processes win only slightly. A larger gap needs more cores (not measured).
+- **Accuracy is close but not identical:** 1.51% against 1.36%, 11% higher, from one seed (each process draws its own random points). The target error for "time to target" was 1.49%, which the 2-process run did not quite reach, so no time to target is given for it.
+- Two processes use about 1.8 times the memory of one (each loads its own PyTorch).
+- Weak scaling (each process keeps the full 4096 points, so 8192 points per step) takes 1.18 times as long and reaches 1.07% error: more accuracy for a little more time.
+- Not measured: GPU, and more than 2 cores. Adam training only; the L-BFGS polish is excluded. Files: `benchmarks/parallel_benchmark_plate_spot.csv` and `.json`.
+
+Run: `python benchmarks/parallel_benchmark.py plate_spot --workers 2 --repeats 3` (full details in `docs/DOCUMENTATION.md`).
+
+## Domain decomposition (bonus)
+
+`thermopinn/decomp.py` cuts the body into slabs, one network per slab, matched at the cuts, and can train the slabs in separate processes. On the plate (3000 Adam steps, 2 slabs, 2 cores) two processes take 162 s against 328 s for one network (2.02x), at 2.12% error against 1.36%. Details and limits: `docs/DOMAIN_DECOMPOSITION.md`. Run: `python benchmarks/decomp_study.py plate_spot`.
 
 ## Next steps
 

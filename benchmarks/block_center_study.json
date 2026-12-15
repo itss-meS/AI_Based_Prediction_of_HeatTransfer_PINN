@@ -1,0 +1,35 @@
+{
+ "tp1_lbfgs1000": {
+  "rel_l2": 0.01474,
+  "gap_total": 0.0336,
+  "seconds": 609,
+  "time_power": 1.0,
+  "lbfgs_steps": 1000,
+  "lbfgs_scale": 2
+ },
+ "tp2_lbfgs1000": {
+  "rel_l2": 0.00762,
+  "gap_total": 0.00517,
+  "seconds": 610,
+  "time_power": 2.0,
+  "lbfgs_steps": 1000,
+  "lbfgs_scale": 2
+ },
+ "tp2_lbfgs3000": {
+  "rel_l2": 0.00378,
+  "gap_total": 0.0078,
+  "seconds": 1251,
+  "time_power": 2.0,
+  "lbfgs_steps": 3000,
+  "lbfgs_scale": 2
+ },
+ "tp2_lbfgs2000_scale4": {
+  "rel_l2": 0.00302,
+  "gap_total": 0.00955,
+  "seconds": 1688,
+  "time_power": 2.0,
+  "lbfgs_steps": 2000,
+  "lbfgs_scale": 4
+ },
+ "note": "block_center, seed 0, 2000 Adam steps, one CPU core each, error against the exact sine series on a 41-point grid (4 runs, one seed each). The shipped model is tp2_lbfgs3000."
+}

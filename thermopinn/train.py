@@ -58,6 +58,21 @@ class TrainResult:
     cpu_seconds: float         # CPU seconds used by all processes
     config: TrainConfig
     polish_time: float = 0.0   # seconds spent in the L-BFGS polish (not included in train_time)
+    peak_mem_mb: float = 0.0   # peak memory of all training processes added up (0 if the system cannot report it)
+
+
+def _peak_mem_mb():
+    """Peak memory of this process in MB, or 0.0 where the system cannot say."""
+    try:
+        import resource                                  # Linux and macOS
+        kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return kb / 1024.0 / (1024.0 if os.uname().sysname == "Darwin" else 1.0)
+    except ImportError:
+        try:
+            import psutil                                # Windows
+            return psutil.Process().memory_info().peak_wset / 1e6
+        except Exception:
+            return 0.0
 
 
 def _free_port():
@@ -189,11 +204,11 @@ def _worker(rank, world, case, cfg, eval_set, port, outpath):
     dist.init_process_group("gloo", init_method=f"tcp://127.0.0.1:{port}", rank=rank, world_size=world)
     c0 = time.process_time()
     model, history, train_time = _train_loop(case, cfg, eval_set, rank, world)
-    cpu = torch.tensor([time.process_time() - c0], dtype=torch.float64)
-    dist.all_reduce(cpu)                                 # CPU seconds of all workers added up
+    cpu = torch.tensor([time.process_time() - c0, _peak_mem_mb()], dtype=torch.float64)
+    dist.all_reduce(cpu)                                 # CPU seconds and memory of all workers added up
     if rank == 0:
         torch.save({"state": model.state_dict(), "history": history, "train_time": train_time,
-                    "cpu": float(cpu)}, outpath)
+                    "cpu": float(cpu[0]), "mem": float(cpu[1])}, outpath)
     dist.barrier()
     dist.destroy_process_group()
 
@@ -209,7 +224,7 @@ def train(case, cfg=None, eval_set=None):
     wall0, cpu0 = time.perf_counter(), time.process_time()
     if cfg.procs <= 1:
         model, history, train_time = _train_loop(case, cfg, eval_set)
-        worker_cpu = 0.0
+        worker_cpu, mem = 0.0, _peak_mem_mb()
     else:
         fd, out = tempfile.mkstemp(suffix=".pt")
         os.close(fd)
@@ -218,13 +233,13 @@ def train(case, cfg=None, eval_set=None):
         os.remove(out)
         model = build_model(case, cfg)
         model.load_state_dict(ck["state"])
-        history, train_time, worker_cpu = ck["history"], ck["train_time"], ck["cpu"]
+        history, train_time, worker_cpu, mem = ck["history"], ck["train_time"], ck["cpu"], ck["mem"]
     wall_train, cpu_train = time.perf_counter() - wall0, time.process_time() - cpu0 + worker_cpu
     polish_time = 0.0
     if cfg.lbfgs_steps > 0:
         model = model.to(torch.device(cfg.device))
         polish_time = polish(model, case, cfg, eval_set, history)
-    return TrainResult(model, history, train_time, wall_train, cpu_train, cfg, polish_time)
+    return TrainResult(model, history, train_time, wall_train, cpu_train, cfg, polish_time, mem)
 
 
 def time_to_target(history, target):
@@ -252,7 +267,7 @@ def benchmark(case, cfg, procs_list, eval_set, target=0.05, verbose=True, repeat
             "procs": p, "train_time": res.train_time, "time_spread": max(times) - min(times), "times": times,
             "wall_time": res.wall_time, "cpu_seconds": res.cpu_seconds, "cores_busy": res.cpu_seconds / res.wall_time,
             "final_rel_l2": last.get("rel_l2"), "time_to_target": time_to_target(res.history, target),
-            "history": res.history,
+            "peak_mem_mb": res.peak_mem_mb, "history": res.history,
         })
         if verbose:
             print(f"procs={p}: train {res.train_time:.1f} s (spread {rows[-1]['time_spread']:.1f} s), "

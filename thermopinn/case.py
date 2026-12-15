@@ -126,6 +126,13 @@ def presets():
             description="Cube, all faces held at ambient, sine starting profile. Exact answer: exp(-3 pi^2 tau) sin(pi x) sin(pi y) sin(pi z).",
         ),
         Case(
+            name="block_center", dim=3,
+            bc={s: ("dirichlet", 0.0) for s in ("left", "right", "bottom", "top", "front", "back")},
+            ic={"type": "gaussian", "center": [0.5, 0.5, 0.5], "sigma": 0.12, "amp": 1.0},
+            tau_end=0.05,
+            description="Cube heated at its centre, all six faces held at room temperature. Any solid: the material only sets the time scale. Exact answer from a sine series.",
+        ),
+        Case(
             name="block_spot", dim=3,
             bc={"left": ("dirichlet", 0.0), "right": ("robin", 0.0), "bottom": ("neumann", 0.0),
                 "top": ("neumann", 0.0), "front": ("neumann", 0.0), "back": ("neumann", 0.0)},
