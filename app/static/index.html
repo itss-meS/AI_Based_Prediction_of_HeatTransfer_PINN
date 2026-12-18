@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ThermoPINN Studio</title>
+<style>
+*{box-sizing:border-box;border-radius:0}
+html,body{margin:0;height:100%}
+body{font:13px Inter,Arial,Helvetica,sans-serif;color:#111;background:#fff;font-variant-numeric:tabular-nums}
+#app{display:flex;flex-direction:column;height:100vh}
+#top{height:42px;flex:none;display:flex;align-items:center;gap:10px;padding:0 12px;background:#f5f6f8;border-bottom:1px solid #c9ced6}
+#top h1{margin:0 14px 0 0;font-size:17px;font-weight:700}
+.sp{flex:1}
+button,select,input{font:inherit;color:#111;border:1px solid #c9ced6;background:#fff;height:26px;padding:0 8px}
+button{cursor:pointer}
+button.pri{background:#2a63bd;border-color:#2a63bd;color:#fff}
+button.stop{background:#afb1b3;border-color:#afb1b3}
+.tri{display:inline-block;border-left:9px solid #fff;border-top:5px solid transparent;border-bottom:5px solid transparent;margin-right:6px;vertical-align:middle}
+.sq{display:inline-block;width:9px;height:9px;background:#000;margin-right:6px;vertical-align:middle}
+#body{flex:1;display:flex;min-height:0}
+#nav{width:170px;flex:none;background:#f5f6f8;border-right:1px solid #c9ced6;padding:10px 0}
+#nav a{display:block;padding:6px 14px;color:#111;text-decoration:none;cursor:pointer}
+#nav a:hover{background:#e9ebef}
+#params{width:290px;flex:none;border-right:1px solid #c9ced6;overflow:auto;position:relative;padding-bottom:20px}
+.sec h3{margin:0;padding:7px 12px;background:#f5f6f8;border-top:1px solid #c9ced6;border-bottom:1px solid #c9ced6;font-size:13px;font-weight:700}
+.sec:first-child h3{border-top:0}
+.row{display:flex;align-items:center;justify-content:space-between;padding:4px 12px;gap:8px}
+.row input,.row select{width:136px}
+.row input[type=range]{padding:0;border:0;height:20px;accent-color:#2a63bd}
+.row input:read-only{background:#f5f6f8}
+.txt{padding:6px 12px;line-height:1.45}
+#main{flex:1;min-width:0;display:flex;flex-direction:column}
+#tabs{display:flex;overflow-x:auto;border-bottom:1px solid #c9ced6;background:#f5f6f8;flex:none}
+.tab{padding:10px 16px;cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{border-bottom-color:#2a63bd;font-weight:700}
+#content{flex:1;overflow:auto;padding:14px 16px;background:#fff}
+.panel{display:none}
+.panel.on{display:block}
+#log{flex:none;height:66px;overflow:auto;border-top:1px solid #c9ced6;background:#f5f6f8;font:13px Consolas,"Courier New",monospace;padding:4px 12px}
+canvas{display:block;max-width:100%;height:auto}
+table{border-collapse:collapse;margin:8px 0}
+th,td{border:1px solid #c9ced6;padding:4px 12px;text-align:center}
+th{background:#f5f6f8;font-weight:700}
+.src{color:#777;font-size:11px;margin:1px 0 3px}
+.ttl{font-weight:700;margin:8px 0 0}
+.hdr{background:#f5f6f8;border:1px solid #c9ced6;padding:8px 12px;white-space:pre-wrap;line-height:1.5;margin-bottom:10px}
+.trow{display:flex;align-items:center;gap:12px;margin:4px 0}
+.trow input[type=range]{flex:1;padding:0;border:0;accent-color:#2a63bd}
+.inl{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:8px 0}
+.inl input{width:90px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.g2{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.note{margin:8px 0;font-weight:700}
+.big{font-size:15px;font-weight:700;margin:4px 0}
+.pass{color:#2e7d32;font-weight:700}
+.fail{color:#c4212b;font-weight:700}
+#vol{width:100%;height:440px}
+#script{width:100%;height:420px;font:13px Consolas,"Courier New",monospace;border:1px solid #c9ced6;padding:8px;white-space:pre;overflow:auto;resize:vertical;height:auto;min-height:300px;display:block;background:#fff}
+#tline,#errNums,#errBars{white-space:pre}
+@media (max-width:1023px){
+#app{height:auto}
+#body{flex-direction:column}
+#nav{width:auto;display:flex;overflow-x:auto;border-right:0;border-bottom:1px solid #c9ced6;padding:0}
+#nav a{white-space:nowrap}
+#params{width:auto;border-right:0;border-bottom:1px solid #c9ced6;overflow:visible}
+.g3,.g2{grid-template-columns:1fr}
+#top{flex-wrap:wrap;height:auto;padding:6px 12px}
+}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/2.35.2/plotly.min.js" async onload="window.plReady&&window.plReady()"></script>
+</head>
+<body>
+<div id="app">
+<div id="top">
+<h1>ThermoPINN Studio</h1>
+<label>Example: <select id="ex"></select></label>
+<span class="sp"></span>
+<button id="bCsv">Copy CSV</button>
+<button id="bSolve" class="pri"><span class="tri"></span>Solve</button>
+<button id="bStop" class="stop"><span class="sq"></span>Stop</button>
+</div>
+<div id="body">
+<div id="nav">
+<a data-s="s-heat">Heat equation</a>
+<a data-s="s-material">Material</a>
+<a data-s="s-cooling">Cooling</a>
+<a data-s="s-hot">Hot spot</a>
+<a data-s="s-temps">Temperatures</a>
+<a data-s="s-bc">Boundary conditions</a>
+</div>
+<div id="params">
+<div class="sec" id="s-heat"><h3>Heat equation</h3><div class="txt" id="heatTxt"></div></div>
+<div class="sec" id="s-material"><h3>Material</h3>
+<div class="row"><label>Material</label><select id="mat"></select></div>
+<div class="row"><label>Length L (m)</label><input id="L" type="number" value="0.2" step="0.01" min="0.001"></div>
+<div class="row"><label>k (W/mK)</label><input id="vk" readonly></div>
+<div class="row"><label>rho (kg/m3)</label><input id="vr" readonly></div>
+<div class="row"><label>cp (J/kgK)</label><input id="vc" readonly></div>
+<div class="row"><label>alpha (m2/s)</label><input id="va" readonly></div>
+</div>
+<div class="sec" id="s-cooling"><h3>Cooling</h3>
+<div class="row"><label>h (W/m2K)</label><input id="h" type="number" value="25" step="1" min="0"></div>
+<div class="row"><label>Bi = hL/k</label><input id="bi" readonly></div>
+</div>
+<div class="sec" id="s-hot"><h3>Hot spot</h3>
+<div class="row"><label>x</label><input id="px" type="range" min="0.1" max="0.9" step="0.05" value="0.5"></div>
+<div class="row"><label>y</label><input id="py" type="range" min="0.1" max="0.9" step="0.05" value="0.5"></div>
+<div class="row"><label>z</label><input id="pz" type="range" min="0.1" max="0.9" step="0.05" value="0.5"></div>
+<div class="txt" id="spotOut"></div>
+</div>
+<div class="sec" id="s-temps"><h3>Temperatures</h3>
+<div class="row"><label>Hot (C)</label><input id="Th" type="number" value="100" step="1"></div>
+<div class="row"><label>Ambient (C)</label><input id="Ta" type="number" value="25" step="1"></div>
+</div>
+<div class="sec" id="s-bc"><h3>Boundary conditions</h3>
+<div class="txt" id="bct"></div>
+<div id="bcs"></div>
+</div>
+</div>
+<div id="main">
+<div id="tabs">
+<div class="tab on" data-t="temp">Temperature</div>
+<div class="tab" data-t="err">Error analysis</div>
+<div class="tab" data-t="script">Script</div>
+<div class="tab" data-t="pinn">Heat equation + PINN</div>
+<div class="tab" data-t="bench">Parallel benchmark</div>
+</div>
+<div id="content">
+<div class="panel on" id="panel-temp">
+<div class="trow"><button id="bPlay" class="pri"><span class="tri"></span>Play</button><input id="tf" type="range" min="0" max="1000" value="0"><span id="tval">0 s</span></div>
+<div id="tline"></div>
+<div class="ttl" id="mainTtl">Temperature</div>
+<div class="src" id="mainSrc"></div>
+<canvas id="cMain" width="760" height="400"></canvas>
+<div id="vol" style="display:none"></div>
+<canvas id="volc" width="720" height="440" style="display:none;cursor:grab"></canvas>
+<table id="ttab"></table>
+<div class="g3" id="snaps"></div>
+</div>
+<div class="panel" id="panel-err">
+<div id="errNo" class="txt"></div>
+<div id="errYes">
+<div class="trow"><span>Time</span><input id="tf2" type="range" min="0" max="1000" value="0"><span id="tval2">0 s</span></div>
+<div class="g3" id="errPanels"></div>
+<div class="big" id="errNums"></div>
+<div id="errBars"></div>
+<div class="ttl">Energy balance</div>
+<div class="src" id="enSrc"></div>
+<canvas id="cEn" width="560" height="280"></canvas>
+<div class="ttl">Results</div>
+<table id="rtab"></table>
+</div>
+</div>
+<div class="panel" id="panel-script">
+<div class="inl"><button id="bCopyS">Copy</button></div>
+<pre id="script"></pre>
+</div>
+<div class="panel" id="panel-pinn">
+<div class="hdr" id="eqbox"></div>
+<div class="inl">
+<label>Learning rate <input id="lr" type="number" value="0.01" step="0.001" min="0.0001"></label>
+<label>Max epochs <input id="maxep" type="number" value="3000" step="100" min="10"></label>
+<button id="bStart" class="pri">Start training</button>
+<button id="bTrainPy" class="pri">Train PyTorch (server)</button>
+<button id="bStopT">Stop</button>
+<button id="bReset">Reset</button>
+<span id="pstat">idle</span>
+</div>
+<div class="trow"><span>tau</span><input id="tp" type="range" min="0" max="1000" value="500"><span id="tpv"></span></div>
+<div class="g2">
+<div><div class="ttl" id="pTtl">PINN over reference</div><div class="src" id="pSrc"></div><canvas id="cP" width="540" height="320"></canvas></div>
+<div><div class="ttl">Training loss</div><div class="src">browser demo network, log scale</div><canvas id="cL" width="540" height="320"></canvas></div>
+</div>
+<div class="note" id="note">This is a small demo network trained here in your browser. It is not your PyTorch model.</div>
+<div class="inl"><button id="bLoad">Load trained PyTorch model</button><input id="fileW" type="file" accept=".json" style="display:none"></div>
+<table id="ptab"></table>
+<div class="hdr" id="netbox"></div>
+</div>
+<div class="panel" id="panel-bench">
+<div class="ttl">Parallel benchmark</div>
+<div class="src" id="bsrc"></div>
+<table id="btab"></table>
+<canvas id="cB" width="640" height="260"></canvas>
+<div class="txt" id="bnote"></div>
+</div>
+</div>
+</div>
+</div>
+<div id="log"></div>
+</div>
+<script>let DATA={materials:[]};</script>
+<script>
+const $=id=>document.getElementById(id);
+const STOPS=[[0,'#2f6fba'],[.2,'#35b0e6'],[.4,'#4cc98b'],[.6,'#f2e04d'],[.8,'#f58a32'],[1,'#c4212b']];
+const DSTOPS=[[0,'#ffffff'],[.3,'#fff4b3'],[.65,'#e0543a'],[1,'#7f0000']];
+const hex=h=>[1,3,5].map(i=>parseInt(h.substr(i,2),16));
+function lut(st){const o=new Uint8ClampedArray(768);for(let i=0;i<256;i++){const u=i/255;let k=0;while(k<st.length-2&&u>st[k+1][0])k++;const a=st[k],b=st[k+1],t=Math.min(1,Math.max(0,(u-a[0])/(b[0]-a[0]))),ca=hex(a[1]),cb=hex(b[1]);for(let c=0;c<3;c++)o[i*3+c]=ca[c]+(cb[c]-ca[c])*t}return o}
+const LT=lut(STOPS),LD=lut(DSTOPS);
+const rgb=(L,u)=>{const i=Math.round(Math.min(1,Math.max(0,u))*255)*3;return[L[i],L[i+1],L[i+2]]};
+const MAT={};
+function loadMats(list){DATA.materials=list;list.forEach(m=>{m.alpha=m.k/(m.rho*m.cp);MAT[m.material]=m})}
+async function api(u,b){const r=await fetch(u,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:undefined);if(!r.ok){let m='HTTP '+r.status;try{m=(await r.json()).error}catch(e){}throw new Error(m)}return r.json()}
+function f32frames(b,Nt,N){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);const f=new Float32Array(u.buffer),o=[];for(let t=0;t<Nt;t++)o.push(f.slice(t*N,(t+1)*N));return o}
+let AV={};
+const SIDES=[['left','right'],['bottom','top'],['front','back']];
+const AX=['x','y','z'];
+const sidesOf=d=>SIDES.slice(0,d).flat();
+const PH={fixed:'fixed at ambient',insulated:'insulated',convective:'air cooled'};
+const PYK={fixed:'dirichlet',insulated:'neumann',convective:'robin'};
+const allB=(d,k)=>{const o={};sidesOf(d).forEach(s=>o[s]=k);return o};
+const EX={
+rod_mixed:{label:'Rod mixed edges',d:1,bc:{left:'insulated',right:'convective'},ic:'gauss',c:[.4],s:.1,te:.1,py:'rod_mixed',cfg:'steps=3000, n_pde=2048, eval_every=50, lbfgs_steps=300'},
+rod_sine:{label:'Rod sine start',d:1,bc:allB(1,'fixed'),ic:'sine',c:[],s:0,te:.2,py:'rod_sine',cfg:'steps=3000, n_pde=2048, eval_every=50, lbfgs_steps=300'},
+plate:{label:'2D plate hot spot',d:2,bc:{left:'fixed',right:'convective',bottom:'insulated',top:'insulated'},ic:'gauss',c:[.5,.5],s:.12,te:.06,saved:'plate_spot',py:'plate_spot',cfg:'steps=3000, n_pde=4096, eval_every=100, lbfgs_steps=200, time_power=2.0'},
+block:{label:'3D block',d:3,bc:{left:'fixed',right:'convective',bottom:'insulated',top:'insulated',front:'insulated',back:'insulated'},ic:'gauss',c:[.5,.5,.5],s:.12,te:.05,saved:'block_spot',py:'block_spot',cfg:'steps=2000, n_pde=4096, eval_every=400, lbfgs_steps=2000, time_power=2.0'},
+cube:{label:'3D cube heated at centre',d:3,bc:allB(3,'fixed'),ic:'gauss',c:[.5,.5,.5],s:.12,te:.05,saved:'block_center',py:'block_center',cfg:'steps=2000, n_pde=4096, eval_every=400, lbfgs_steps=3000, lbfgs_scale=2, time_power=2.0'}
+};
+const S={tok:0,srv:null,ex:'plate',bc:{},c:[],f:0,res:null,key:'',mode:'demo',loaded:null,play:0,train:null,demo:null,tp:.5,tab:'temp',p:null,tm:0,loadedName:''};
+const SC={};
+function log(m){const l=$('log'),d=document.createElement('div');d.textContent=m;l.appendChild(d);while(l.children.length>200)l.removeChild(l.firstChild);l.scrollTop=l.scrollHeight}
+const fmt=v=>String(+v.toPrecision(6));
+const lin=(a,b,n)=>Array.from({length:n},(_,i)=>a+(b-a)*i/(n-1));
+function readP(){const m=MAT[$('mat').value],L=parseFloat($('L').value),h=parseFloat($('h').value),Th=parseFloat($('Th').value),Ta=parseFloat($('Ta').value);
+if(!m||!(L>0)||!(h>=0)||!isFinite(Th)||!isFinite(Ta)||!(Th>Ta)){log('Check inputs: L > 0, h >= 0 and Hot must be above Ambient');return null}
+return{m,L,h,Th,Ta,al:m.alpha,Bi:h*L/m.k}}
+const Tof=(p,v)=>p.Ta+v*(p.Th-p.Ta);
+function icf(e,c){return e.ic=='sine'?p=>p.reduce((s,x)=>s*Math.sin(Math.PI*x),1):p=>Math.exp(-p.reduce((s,x,i)=>s+(x-c[i])**2,0)/(2*e.s*e.s))}
+const GC={};
+function grid(d,n){const k=d+'_'+n;if(GC[k])return GC[k];const N=n**d,co=[];for(let a=0;a<d;a++){const A=new Uint8Array(N),st=n**a;for(let i=0;i<N;i++)A[i]=Math.floor(i/st)%n;co.push(A)}
+const w=new Float64Array(N);let s=0;for(let i=0;i<N;i++){let v=1;for(let a=0;a<d;a++){const c=co[a][i];v*=(c==0||c==n-1)?.5:1}w[i]=v;s+=v}for(let i=0;i<N;i++)w[i]/=s;return GC[k]={N,co,w,n,d}}
+function fd(d,n,te,bc,Bi,f0,nOut){
+const g=grid(d,n),N=g.N,dx=1/(n-1),steps=Math.ceil(te/((d==3?.1:.2)*dx*dx)),lam=te/steps/(dx*dx);
+let U=new Float64Array(N),V=new Float64Array(N);
+for(let i=0;i<N;i++){const p=[];for(let a=0;a<d;a++)p.push(g.co[a][i]*dx);U[i]=f0(p)}
+const sd=sidesOf(d),fixed=[];
+sd.forEach((s,k)=>{if(bc[s]=='fixed'){const a=k>>1,e=(k&1)?n-1:0;for(let i=0;i<N;i++)if(g.co[a][i]==e)fixed.push(i)}});
+const st=[];for(let a=0;a<d;a++)st.push(n**a);
+const kinds=sd.map(s=>bc[s]),out=[],fr=[];
+for(let k=0;k<nOut;k++)out.push(Math.round(k*steps/(nOut-1)));
+fixed.forEach(i=>U[i]=0);
+let nx=0;
+for(let s=0;s<=steps;s++){
+while(nx<nOut&&out[nx]==s){fr.push(Float32Array.from(U));nx++}
+if(s==steps)break;
+for(let i=0;i<N;i++){const u=U[i];let l=0;
+for(let a=0;a<d;a++){const c=g.co[a][i],q=st[a];let lo,hi;
+if(c>0)lo=U[i-q];else{const inn=U[i+q];lo=kinds[2*a]=='convective'?inn-2*dx*Bi*u:inn}
+if(c<n-1)hi=U[i+q];else{const inn=U[i-q];hi=kinds[2*a+1]=='convective'?inn-2*dx*Bi*u:inn}
+l+=lo+hi-2*u}
+V[i]=u+lam*l}
+for(let j=0;j<fixed.length;j++)V[fixed[j]]=0;
+const T=U;U=V;V=T}
+return fr}
+async function fromSaved(key,d){if(SC[key])return SC[key];const D=await api('/api/saved/'+key),n=D.x.length,Nt=D.tau.length;
+SC['w:'+key]=D.w;
+return SC[key]={d,n,taus:D.tau,main:f32frames(D.net,Nt,n**d),net:null,ref:f32frames(D.ref,Nt,n**d),src:'trained PINN',refSrc:key=='block_center'?'exact series (saved reference)':'finite difference (saved reference)',te:D.tau[Nt-1]}}
+function frameAt(fr,f){const m=fr.length-1;f=Math.min(m,Math.max(0,f));if(m==0)return fr[0];const i=Math.min(m-1,Math.floor(f)),t=f-i,a=fr[i],b=fr[i+1],o=new Float32Array(a.length);for(let k=0;k<o.length;k++)o[k]=a[k]+(b[k]-a[k])*t;return o}
+function tauAt(R,fi){const m=R.taus.length-1;fi=Math.min(m,Math.max(0,fi));const i=Math.min(m-1,Math.floor(fi));return R.taus[i]+(R.taus[i+1]-R.taus[i])*(fi-i)}
+const maxOf=a=>{let m=-Infinity;for(let i=0;i<a.length;i++)if(a[i]>m)m=a[i];return m};
+const meanOf=(g,a)=>{let s=0;for(let i=0;i<a.length;i++)s+=a[i]*g.w[i];return s};
+function setExample(k){S.ex=k;const e=EX[k];S.bc=Object.assign({},e.bc);S.c=e.c.slice();
+const sel=$('mat'),cur=sel.value;sel.innerHTML='';
+DATA.materials.forEach(m=>{if(e.d==3&&(m.material=='Water'||m.material=='Air'))return;const o=document.createElement('option');o.value=o.textContent=m.material;sel.appendChild(o)});
+sel.value=[...sel.options].some(o=>o.value==cur)?cur:'Glass';
+['px','py','pz'].forEach((id,i)=>{$(id).value=e.c[i]!==undefined?e.c[i]:.5;$(id).disabled=!(i<e.d&&e.ic=='gauss')});
+buildBc();update(true)}
+function buildBc(){const e=EX[S.ex],box=$('bcs');box.innerHTML='';
+sidesOf(e.d).forEach(s=>{const r=document.createElement('div');r.className='row';const l=document.createElement('label');l.textContent=s[0].toUpperCase()+s.slice(1);const sel=document.createElement('select');
+['fixed','insulated','convective'].forEach(v=>{const o=document.createElement('option');o.value=o.textContent=v;sel.appendChild(o)});sel.value=S.bc[s];
+sel.onchange=()=>{S.bc[s]=sel.value;schedule()};r.appendChild(l);r.appendChild(sel);box.appendChild(r)})}
+function bcSentence(){const e=EX[S.ex],sd=sidesOf(e.d),kinds=sd.map(s=>S.bc[s]);
+if(kinds.every(k=>k==kinds[0]))return 'All edges '+PH[kinds[0]]+'.';
+const non=sd.filter(s=>S.bc[s]!='insulated'),ins=sd.filter(s=>S.bc[s]=='insulated'),parts=[];
+if(e.d>1&&non.length&&ins.length){non.forEach(s=>parts.push(s+' '+PH[S.bc[s]]));parts.push('other edges insulated')}
+else sd.forEach(s=>parts.push(s+' '+PH[S.bc[s]]));
+const t=parts.join(', ');return t[0].toUpperCase()+t.slice(1)+'.'}
+function eqText(){const e=EX[S.ex],d=e.d,p=S.p,sd=sidesOf(d);
+const lap=['d2T/dx2','d2T/dy2','d2T/dz2'].slice(0,d).join(' + ');
+const shape=['rod (1D)','plate (2D)','block (3D)'][d-1];
+let s='Shape: '+shape+'\ndT/dt = alpha * laplacian(T),  laplacian(T) = '+lap+'\nScaled form: d(theta)/d(tau) = laplacian(theta)\ntheta = (T - Tamb)/(Thot - Tamb),  tau = alpha t / L^2,  Bi = hL/k'+(p?' = '+p.Bi.toFixed(3):'')+'\n';
+s+='Start: '+(e.ic=='sine'?'theta = '+AX.slice(0,d).map(a=>'sin(pi '+a+')').join(' ')+' at tau = 0':'theta = exp(-r^2 / (2 s^2)) at tau = 0, centre ('+S.c.map(v=>+v.toFixed(2)).join(', ')+'), s = '+e.s)+'\n';
+s+='Edges: '+sd.map(k=>k+' '+({fixed:'theta = 0',insulated:'d(theta)/dn = 0',convective:'d(theta)/dn = -Bi theta'})[S.bc[k]]).join('; ')+'\n';
+const allF=sd.every(k=>S.bc[k]=='fixed');
+s+='Exact answer: '+(allF&&e.ic=='sine'?'theta = exp(-'+(d>1?d+' ':'')+'pi^2 tau) '+AX.slice(0,d).map(a=>'sin(pi '+a+')').join(' '):allF?'a sine series, one 1D series per axis':'none for these edge conditions (the reference is a numerical solver)');
+return s}
+function localSolve(e,d,p,exact){
+if(exact){const n=101,taus=lin(0,e.te,31),fr=taus.map(t=>{const f=new Float32Array(n);for(let i=0;i<n;i++)f[i]=Math.exp(-(Math.PI**2)*t)*Math.sin(Math.PI*i/(n-1));return f});return{d,n,taus,main:fr,net:null,ref:null,src:'exact formula (browser)',refSrc:'exact formula (browser)',te:e.te}}
+const n=d==1?101:d==2?61:31,fr=fd(d,n,e.te,S.bc,p.Bi,icf(e,S.c),31);
+return{d,n,taus:lin(0,e.te,31),main:fr,net:null,ref:null,src:'numerical solver (browser)',refSrc:'numerical solver (browser)',te:e.te}}
+function caseBody(e,d,p,preset){return{dim:d,preset:preset?e.py:null,bc:S.bc,ic:e.ic=='sine'?{type:'sine'}:{type:'gaussian',center:S.c,sigma:e.s,amp:1},tau_end:e.te,Bi:p.Bi}}
+async function serverSolve(e,d,p,preset){const n=d==1?101:d==2?61:31,R=await api('/api/solve',Object.assign(caseBody(e,d,p,preset),{n,n_out:31})),Nt=R.tau.length;
+return{d,n,taus:R.tau,main:f32frames(R.theta,Nt,n**d),net:null,ref:null,src:R.src,refSrc:R.src,te:e.te}}
+async function update(force){const p=readP();if(!p)return;S.p=p;const e=EX[S.ex],d=e.d,my=++S.tok;
+const defBc=sidesOf(d).every(s=>S.bc[s]==e.bc[s]),defC=e.ic!='gauss'||e.c.every((v,i)=>Math.abs(v-S.c[i])<1e-9);
+const sav=!!e.saved&&defBc&&defC&&(S.ex=='cube'||Math.abs(p.Bi-5)/5<.01);
+const exact=S.ex=='rod_sine'&&defBc;
+const key=sav?'saved:'+e.saved:[S.ex,JSON.stringify(S.bc),S.c.join(','),p.Bi.toFixed(6)].join('|');
+$('vk').value=p.m.k;$('vr').value=p.m.rho;$('vc').value=p.m.cp;$('va').value=p.m.alpha.toExponential(3);$('bi').value=p.Bi.toFixed(3);
+$('bct').textContent=bcSentence();
+$('spotOut').textContent=e.ic=='gauss'?S.c.map((v,i)=>AX[i]+' '+v.toFixed(2)).join(', '):'No hot spot: sine start';
+$('heatTxt').textContent='dT/dt = alpha * laplacian(T)';
+if(key!=S.key||!S.res){
+let res;
+try{res=sav?await fromSaved(e.saved,d):await serverSolve(e,d,p,defBc&&defC)}catch(er){log('Server error: '+er.message+'; using the browser solver');res=localSolve(e,d,p,exact)}
+if(my!=S.tok)return;
+S.key=key;S.res=res;resetPinn()}
+log('Solved '+e.label+', '+p.m.material+', Bi '+p.Bi.toFixed(3)+' ('+S.res.src+')');
+renderTab()}
+let tmr=0;
+function schedule(){clearTimeout(tmr);tmr=setTimeout(()=>update(),150)}
+function cvs(id,w,h){const c=$(id);if(c.width!=w||c.height!=h){c.width=w;c.height=h}const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,w,h);x.fillStyle='#fff';x.fillRect(0,0,w,h);x.font='12px Inter,Arial,Helvetica,sans-serif';x.fillStyle='#111';x.strokeStyle='#c9ced6';x.lineWidth=1;return x}
+function ticks(lo,hi,n){const r=hi-lo,s0=r/n,m=10**Math.floor(Math.log10(s0)),q=s0/m,s=(q<1.5?1:q<3?2:q<7?5:10)*m,o=[];for(let v=Math.ceil(lo/s-1e-9)*s;v<=hi+1e-9;v+=s)o.push(+v.toPrecision(12));return o}
+function colorbar(x,px,py,bw,bh,vmin,vmax,kind){const L=kind=='D'?LD:LT;
+for(let i=0;i<bh;i++){const c=rgb(L,1-i/(bh-1));x.fillStyle='rgb('+c[0]+','+c[1]+','+c[2]+')';x.fillRect(px,py+i,bw,1)}
+x.strokeStyle='#c9ced6';x.strokeRect(px+.5,py+.5,bw,bh);x.fillStyle='#111';x.textAlign='left';x.textBaseline='middle';
+const dp=kind=='D'?(vmax<.1?3:2):(vmax-vmin)<10?1:0;
+[0,.25,.5,.75,1].forEach(u=>{const v=vmin+u*(vmax-vmin);x.fillText(v.toFixed(dp)+(u==1&&kind=='T'?'+':''),px+bw+4,py+bh-u*bh)});
+x.textBaseline='bottom';x.fillText('C',px,py-3)}
+function linePlot(x,w,h,o){const l=o.l||58,t=14,r=o.r||16,b=o.strip?76:46,W=w-l-r,H=h-t-b;
+const X=v=>l+(v-o.xr[0])/(o.xr[1]-o.xr[0])*W,tf=o.ylog?Math.log10:v=>v,lo=tf(o.yr[0]),hi=tf(o.yr[1]),Y=v=>t+H-(tf(v)-lo)/(hi-lo)*H;
+x.strokeStyle='#c9ced6';x.lineWidth=1;x.strokeRect(l+.5,t+.5,W,H);
+x.fillStyle='#111';x.textAlign='center';x.textBaseline='top';
+ticks(o.xr[0],o.xr[1],6).forEach(v=>{x.beginPath();x.moveTo(X(v)+.5,t+H);x.lineTo(X(v)+.5,t+H+4);x.stroke();x.fillText(fmt(v),X(v),t+H+6)});
+x.fillText(o.xl,l+W/2,t+H+22);
+x.textAlign='right';x.textBaseline='middle';
+const yt=o.ylog?(()=>{const q=[];for(let k=Math.ceil(lo);k<=hi;k++)q.push(10**k);return q})():ticks(o.yr[0],o.yr[1],5);
+yt.forEach(v=>{const yy=Y(v);x.beginPath();x.moveTo(l-4,yy+.5);x.lineTo(l,yy+.5);x.stroke();x.fillText(o.ylog?'1e'+Math.round(Math.log10(v)):fmt(v),l-6,yy)});
+x.save();x.translate(14,t+H/2);x.rotate(-Math.PI/2);x.textAlign='center';x.textBaseline='top';x.fillText(o.yl,0,0);x.restore();
+x.save();x.beginPath();x.rect(l,t,W,H);x.clip();
+o.series.forEach(s=>{x.strokeStyle=s.c;x.lineWidth=2;x.setLineDash(s.dash||[]);x.beginPath();let st=0;s.d.forEach(q=>{if(o.ylog&&!(q[1]>0))return;const px=X(q[0]),py=Y(q[1]);if(!st){x.moveTo(px,py);st=1}else x.lineTo(px,py)});x.stroke()});
+x.restore();x.setLineDash([]);x.lineWidth=1;
+if(o.strip){const sy=t+H+42,n=o.strip.length;for(let i=0;i<n;i++){const c=rgb(LT,o.strip[i]);x.fillStyle='rgb('+c[0]+','+c[1]+','+c[2]+')';x.fillRect(l+i*W/n,sy,W/n+1,12)}x.strokeStyle='#c9ced6';x.strokeRect(l+.5,sy+.5,W,12)}
+if(o.cb)colorbar(x,l+W+14,t,12,H,o.cb[0],o.cb[1],'T');
+if(o.legend){x.textAlign='left';x.textBaseline='middle';o.legend.forEach((q,i)=>{x.strokeStyle=q[1];x.lineWidth=2;x.setLineDash(q[2]||[]);x.beginPath();x.moveTo(l+W-160,t+14+i*16);x.lineTo(l+W-136,t+14+i*16);x.stroke();x.setLineDash([]);x.lineWidth=1;x.fillStyle='#111';x.fillText(q[0],l+W-130,t+14+i*16)})}}
+function heat(x,w,h,A,n,vmin,vmax,kind,Lm,sl){const l=54,t=14,r=64,b=46,S0=Math.min(w-l-r,h-t-b);
+const c=document.createElement('canvas');c.width=c.height=n;const cx=c.getContext('2d'),im=cx.createImageData(n,n),Lt=kind=='D'?LD:LT,off=(sl||0)*n*n,rg=(vmax-vmin)||1;
+for(let j=0;j<n;j++)for(let i=0;i<n;i++){const v=A[off+(n-1-j)*n+i],q=rgb(Lt,(v-vmin)/rg),k=(j*n+i)*4;im.data[k]=q[0];im.data[k+1]=q[1];im.data[k+2]=q[2];im.data[k+3]=255}
+cx.putImageData(im,0,0);x.imageSmoothingEnabled=true;x.drawImage(c,l,t,S0,S0);
+x.strokeStyle='#c9ced6';x.lineWidth=1;x.strokeRect(l+.5,t+.5,S0,S0);
+x.fillStyle='#111';x.textAlign='center';x.textBaseline='top';
+ticks(0,Lm,5).forEach(v=>{const px=l+v/Lm*S0;x.beginPath();x.moveTo(px+.5,t+S0);x.lineTo(px+.5,t+S0+4);x.stroke();x.fillText(fmt(v),px,t+S0+6)});
+x.fillText('x (m)',l+S0/2,t+S0+22);
+x.textAlign='right';x.textBaseline='middle';
+ticks(0,Lm,5).forEach(v=>{const py=t+S0-v/Lm*S0;x.beginPath();x.moveTo(l-4,py+.5);x.lineTo(l,py+.5);x.stroke();x.fillText(fmt(v),l-6,py)});
+x.save();x.translate(12,t+S0/2);x.rotate(-Math.PI/2);x.textAlign='center';x.textBaseline='top';x.fillText('y (m)',0,0);x.restore();
+colorbar(x,l+S0+14,t,12,S0,vmin,vmax,kind)}
+const Tarr=(p,fr)=>{const o=new Float32Array(fr.length),dT=p.Th-p.Ta;for(let i=0;i<o.length;i++)o[i]=p.Ta+fr[i]*dT;return o};
+function snapPlot(x,w,h,fr,R,p,sl){const d=R.d,n=R.n,T=Tarr(p,fr),pk=maxOf(T);
+if(d==1){const dT=p.Th-p.Ta;linePlot(x,w,h,{xr:[0,p.L],yr:[p.Ta,p.Th],xl:'x (m)',yl:'T (C)',r:70,l:50,series:[{c:'#2a63bd',d:Array.from(T,(v,i)=>[i/(n-1)*p.L,v])}],cb:[p.Ta,p.Th]})}
+else heat(x,w,h,T,n,p.Ta,Math.max(pk,p.Ta+1e-6),'T',p.L,d==3?(n-1)>>1:0)}
+const VW={yaw:-.7,pit:.45,zoom:1,pend:0};
+function drawVol(T,n,vmin,vmax,p){const w=720,h=440,x=cvs('volc',w,h),s=Math.max(1,Math.round((n-1)/20)),sc=Math.min(w,h)*.5*VW.zoom,cy=Math.cos(VW.yaw),sy=Math.sin(VW.yaw),cp=Math.cos(VW.pit),sp=Math.sin(VW.pit);
+const pr=(a,b,e)=>{a-=.5;b-=.5;e-=.5;const x1=a*cy-b*sy,y1=a*sy+b*cy;return[w/2-40+x1*sc,h/2-(y1*sp+e*cp)*sc,y1*cp-e*sp]};
+const cn=[];for(let i=0;i<8;i++)cn.push(pr(i&1,(i>>1)&1,(i>>2)&1));
+x.strokeStyle='#8a919c';x.lineWidth=1;
+[[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]].forEach(q=>{x.beginPath();x.moveTo(cn[q[0]][0],cn[q[0]][1]);x.lineTo(cn[q[1]][0],cn[q[1]][1]);x.stroke()});
+x.fillStyle='#111';x.textAlign='center';x.textBaseline='middle';
+[['x (m)',[1.12,0,0]],['y (m)',[0,1.12,0]],['z (m)',[0,0,1.12]]].forEach(q=>{const a=pr(q[1][0],q[1][1],q[1][2]);x.fillText(q[0],a[0],a[1])});
+const pts=[],rg=(vmax-vmin)||1;
+for(let iz=0;iz<n;iz+=s)for(let iy=0;iy<n;iy+=s)for(let ix=0;ix<n;ix+=s){const u=(T[(iz*n+iy)*n+ix]-vmin)/rg;if(u<.06)continue;const q=pr(ix/(n-1),iy/(n-1),iz/(n-1));pts.push([q[0],q[1],q[2],u])}
+pts.sort((a,b)=>b[2]-a[2]);
+const sz=sc/((n-1)/s)*1.3;
+pts.forEach(q=>{const c=rgb(LT,q[3]);x.fillStyle='rgba('+c[0]+','+c[1]+','+c[2]+','+(.1+.55*q[3])+')';x.fillRect(q[0]-sz/2,q[1]-sz/2,sz,sz)});
+x.fillStyle='#111';x.textAlign='left';x.textBaseline='top';x.fillText('Drag to rotate, scroll to zoom',10,10);
+colorbar(x,w-64,40,14,300,vmin,vmax,'T')}
+function volSetup(){const c=$('volc');let dr=0,lx=0,ly=0;
+c.onpointerdown=e=>{dr=1;lx=e.clientX;ly=e.clientY;c.setPointerCapture(e.pointerId);c.style.cursor='grabbing'};
+c.onpointerup=()=>{dr=0;c.style.cursor='grab'};
+c.onpointermove=e=>{if(!dr)return;VW.yaw+=(e.clientX-lx)*.01;VW.pit=Math.max(-1.5,Math.min(1.5,VW.pit+(e.clientY-ly)*.01));lx=e.clientX;ly=e.clientY;renderMain()};
+c.onwheel=e=>{e.preventDefault();VW.zoom=Math.max(.4,Math.min(3,VW.zoom*(e.deltaY<0?1.1:.9)));renderMain()}}
+window.plReady=()=>{if(S.tab=='temp'&&S.res&&S.res.d==3)renderMain()};
+function renderVol(T,n,p,vmin,vmax){
+if(window.Plotly){$('vol').style.display='block';$('volc').style.display='none';
+const c=grid(3,n),X=new Float32Array(c.N),Y=new Float32Array(c.N),Z=new Float32Array(c.N);
+for(let i=0;i<c.N;i++){X[i]=c.co[0][i]/(n-1)*p.L;Y[i]=c.co[1][i]/(n-1)*p.L;Z[i]=c.co[2][i]/(n-1)*p.L}
+const cs=STOPS.map(q=>[q[0],q[1]]),tv=[0,.25,.5,.75,1].map(u=>vmin+u*(vmax-vmin)),dp=(vmax-vmin)<10?1:0;
+const tr={type:'volume',x:X,y:Y,z:Z,value:T,isomin:vmin+.04*(vmax-vmin),isomax:vmax,opacity:.12,surface:{count:14},colorscale:cs,cmin:vmin,cmax:vmax,caps:{x:{show:false},y:{show:false},z:{show:false}},
+colorbar:{title:{text:'C'},tickmode:'array',tickvals:tv,ticktext:tv.map((v,i)=>v.toFixed(dp)+(i==4?'+':'')),len:.85}};
+const ax=t=>({title:{text:t},backgroundcolor:'#ffffff',gridcolor:'#c9ced6',showbackground:true,zerolinecolor:'#c9ced6'});
+Plotly.react('vol',[tr],{uirevision:'keep',paper_bgcolor:'#ffffff',plot_bgcolor:'#ffffff',margin:{l:0,r:0,t:0,b:0},height:440,font:{family:'Inter, Arial, Helvetica, sans-serif',size:12,color:'#111'},scene:{xaxis:ax('x (m)'),yaxis:ax('y (m)'),zaxis:ax('z (m)'),bgcolor:'#ffffff'}},{responsive:true,displaylogo:false})}
+else{$('vol').style.display='none';$('volc').style.display='block';drawVol(T,n,vmin,vmax,p)}}
+function renderMain(){if(!S.res||!S.p)return;const R=S.res,p=S.p,d=R.d,n=R.n,fi=S.f*(R.taus.length-1),fr=frameAt(R.main,fi),T=Tarr(p,fr),pk=maxOf(T),sec=tauAt(R,fi)*p.L*p.L/p.al;
+$('tval').textContent=Math.round(sec)+' s';$('tval2').textContent=Math.round(sec)+' s';
+$('tline').textContent='t = '+Math.round(sec)+' s   peak '+pk.toFixed(1)+' C';
+$('mainSrc').textContent=R.src;
+$('mainTtl').textContent=['Temperature along the rod','Temperature, plate','Temperature, 3D volume'][d-1];
+if(d==3){$('cMain').style.display='none';renderVol(T,n,p,p.Ta,Math.max(pk,p.Ta+1e-6))}
+else{$('cMain').style.display='block';$('vol').style.display='none';$('volc').style.display='none';const x=cvs('cMain',760,400);
+if(d==1)linePlot(x,760,400,{xr:[0,p.L],yr:[p.Ta,p.Th],xl:'x (m)',yl:'T (C)',r:76,strip:Array.from(fr,v=>Math.min(1,Math.max(0,v))),series:[{c:'#2a63bd',d:Array.from(T,(v,i)=>[i/(n-1)*p.L,v])}],cb:[p.Ta,p.Th]});
+else heat(x,760,400,T,n,p.Ta,Math.max(pk,p.Ta+1e-6),'T',p.L,0)}}
+function renderTemp(){const R=S.res,p=S.p;renderMain();$('tf').value=Math.round(S.f*1000);
+const g=grid(R.d,R.n),Nt=R.taus.length;let h='<tr><th>time (s)</th><th>peak (C)</th><th>mean (C)</th></tr>';
+for(let k=0;k<5;k++){const fi=k/4*(Nt-1),fr=frameAt(R.main,fi),sec=tauAt(R,fi)*p.L*p.L/p.al;h+='<tr><td>'+Math.round(sec)+'</td><td>'+Tof(p,maxOf(fr)).toFixed(1)+'</td><td>'+Tof(p,meanOf(g,fr)).toFixed(1)+'</td></tr>'}
+$('ttab').innerHTML=h;
+const sn=$('snaps');if(sn.children.length!=3){sn.innerHTML='';for(let k=0;k<3;k++){const dv=document.createElement('div');dv.innerHTML='<div class="ttl" id="st'+k+'"></div><div class="src" id="ss'+k+'"></div><canvas id="sc'+k+'" width="320" height="280"></canvas>';sn.appendChild(dv)}}
+[0,.5,1].forEach((u,k)=>{const fi=u*(Nt-1),fr=frameAt(R.main,fi),sec=tauAt(R,fi)*p.L*p.L/p.al;$('st'+k).textContent='t = '+Math.round(sec)+' s  peak '+Tof(p,maxOf(fr)).toFixed(1)+' C'+(R.d==3?'  slice z = 0.5':'');$('ss'+k).textContent=R.src;snapPlot(cvs('sc'+k,320,280),320,280,fr,R,p)})}
+function faceFlux(g,fr,Bi,kind,a,hi){const n=g.n,dx=1/(n-1),st=n**a,e=hi?n-1:0,sg=hi?-1:1;let s=0,ws=0;
+for(let i=0;i<g.N;i++){if(g.co[a][i]!=e)continue;let w=1;for(let b=0;b<g.d;b++)if(b!=a){const c=g.co[b][i];w*=(c==0||c==n-1)?.5:1}
+const q=kind=='convective'?Bi*fr[i]:kind=='insulated'?0:(4*fr[i+sg*st]-3*fr[i]-fr[i+2*sg*st])/(2*dx);s+=w*q;ws+=w}return s/ws}
+function stats(R,p){if(R.st&&R.stBi==p.Bi)return R.st;const g=grid(R.d,R.n),Nt=R.taus.length;let nn=0,dd=0,mx=0;
+for(let t=0;t<Nt;t++){const a=R.main[t],b=R.ref[t];for(let i=0;i<a.length;i++){const e=a[i]-b[i];nn+=e*e;dd+=b[i]*b[i];const ae=Math.abs(e);if(ae>mx)mx=ae}}
+const E=R.main.map(f=>meanOf(g,f)),sd=sidesOf(R.d),F=R.main.map(f=>{let s=0;sd.forEach((k,j)=>{s+=faceFlux(g,f,p.Bi,S.bc[k],j>>1,j&1)});return s});
+const rel=[0],lost=[0];for(let t=1;t<Nt;t++){lost.push(lost[t-1]+.5*(F[t]+F[t-1])*(R.taus[t]-R.taus[t-1]))}
+const rel2=E.map(v=>E[0]-v);let gm=0,rm=0;for(let t=0;t<Nt;t++){gm=Math.max(gm,Math.abs(rel2[t]-lost[t]));rm=Math.max(rm,Math.abs(rel2[t]))}
+R.stBi=p.Bi;return R.st={l2:Math.sqrt(nn/dd)*100,mx,gap:gm/rm*100,E0:E[0],rel:rel2,lost}}
+function renderErr(){const R=S.res,p=S.p,ok=R.ref&&R.src=='trained PINN';
+$('errNo').style.display=ok?'none':'block';$('errYes').style.display=ok?'block':'none';
+if(!ok){$('errNo').textContent='Error analysis compares a trained PINN with its reference. This setup is solved by '+R.src+', so there is no trained network to compare. Use the plate or the 3D block with Bi = 5.000 (for example Glass with h = 25 and L = 0.2), or the 3D cube with any solid. The browser demo network is in the Heat equation + PINN tab.';return}
+R.net=R.main;const st=stats(R,p),d=R.d,n=R.n,Nt=R.taus.length,fi=S.f*(Nt-1),fa=frameAt(R.main,fi),fb=frameAt(R.ref,fi),sec=tauAt(R,fi)*p.L*p.L/p.al;
+$('tval2').textContent=Math.round(sec)+' s';$('tf2').value=Math.round(S.f*1000);
+const Ta=Tarr(p,fa),Tb=Tarr(p,fb),Td=new Float32Array(Ta.length);let dm=0;for(let i=0;i<Td.length;i++){Td[i]=Math.abs(Ta[i]-Tb[i]);if(Td[i]>dm)dm=Td[i]}
+const pk=Math.max(maxOf(Ta),maxOf(Tb),p.Ta+1e-6),pn=$('errPanels');
+if(pn.children.length!=3){pn.innerHTML='';['Network','Reference','|Difference|'].forEach((t,k)=>{const dv=document.createElement('div');dv.innerHTML='<div class="ttl">'+t+'</div><div class="src" id="es'+k+'"></div><canvas id="ec'+k+'" width="320" height="300"></canvas>';pn.appendChild(dv)})}
+const sl=d==3?(n-1)>>1:0;
+$('es0').textContent=R.src+(d==3?', slice z = 0.5':'');$('es1').textContent=R.refSrc+(d==3?', slice z = 0.5':'');$('es2').textContent='|network - reference|, own scale'+(d==3?', slice z = 0.5':'');
+heat(cvs('ec0',320,300),320,300,Ta,n,p.Ta,pk,'T',p.L,sl);heat(cvs('ec1',320,300),320,300,Tb,n,p.Ta,pk,'T',p.L,sl);heat(cvs('ec2',320,300),320,300,Td,n,0,Math.max(dm,1e-6),'D',p.L,sl);
+const dT=p.Th-p.Ta;
+$('errNums').textContent='Relative L2 error '+st.l2.toFixed(3)+' %   Maximum error '+(st.mx*dT).toFixed(3)+' C   Energy gap '+st.gap.toFixed(2)+' %';
+$('errBars').innerHTML='Error 3 % or less: <span class="'+(st.l2<=3?'pass':'fail')+'">'+(st.l2<=3?'PASS':'FAIL')+'</span>   Energy gap 5 % or less: <span class="'+(st.gap<=5?'pass':'fail')+'">'+(st.gap<=5?'PASS':'FAIL')+'</span>';
+$('enSrc').textContent='from the saved network frames (heat stored released = initial heat minus heat now; heat lost = edge flux integrated over time)';
+const ts=R.taus.map(t=>t*p.L*p.L/p.al);
+linePlot(cvs('cEn',560,280),560,280,{xr:[0,ts[Nt-1]],yr:[0,1.1*Math.max(...st.rel.map(Math.abs),1e-9)/st.E0],xl:'time (s)',yl:'fraction of initial heat',series:[{c:'#2a63bd',d:ts.map((t,i)=>[t,st.rel[i]/st.E0])},{c:'#c4212b',dash:[6,4],d:ts.map((t,i)=>[t,st.lost[i]/st.E0])}],legend:[['heat stored released','#2a63bd'],['heat lost through edges','#c4212b',[6,4]]]});
+const rows=[['this view, '+EX[S.ex].label+' (saved model)',st.l2.toFixed(3)+' %',st.gap.toFixed(2)+' %','n/a'],['plate_spot (README)','1.36 %','n/a','357 s'],['block_spot (README)','1.12 % to 1.67 %','1.6 % to 3.2 %','about 15 min'],['block_center (README)','0.378 %','0.78 %','n/a'],['block_sine (README)','0.09 % to 0.10 %','0.2 % to 0.3 %','n/a']];
+$('rtab').innerHTML='<tr><th>case</th><th>relative L2 error</th><th>energy gap</th><th>training time</th></tr>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')}
+function scriptText(){const e=EX[S.ex],p=S.p,d=e.d,sd=sidesOf(d),defBc=sd.every(s=>S.bc[s]==e.bc[s]),defC=e.ic!='gauss'||e.c.every((v,i)=>Math.abs(v-S.c[i])<1e-9),hasR=sd.some(s=>S.bc[s]=='convective');
+let t='import thermopinn as tp\nfrom thermopinn.model import export_weights_json\n\ntp.materials.use_csv("data/materials.csv")\n\n';
+if(defBc&&defC){t+='case = tp.presets()["'+e.py+'"]\n';if(hasR)t+='case.Bi = '+Number(p.Bi.toPrecision(5))+'\n'}
+else{t+='case = tp.Case(\n    name="custom",\n    dim='+d+',\n    bc={'+sd.map(s=>'"'+s+'": ("'+PYK[S.bc[s]]+'", 0.0)').join(', ')+'},\n    ic='+(e.ic=='sine'?'{"type": "sine"}':'{"type": "gaussian", "center": ['+S.c.join(', ')+'], "sigma": '+e.s+', "amp": 1.0}')+',\n    tau_end='+e.te+',\n    Bi='+Number(p.Bi.toPrecision(5))+',\n)\ncase.check()\n'}
+const lr=parseFloat($('lr').value)||.01,me=parseInt($('maxep').value)||3000;
+t+='\ncfg = tp.TrainConfig('+e.cfg.replace(/steps=\d+/,'steps='+me)+', lr='+lr+')\nres = tp.train(case, cfg)\nexport_weights_json(res.model, "outputs/'+e.py+'_weights.json")\n\n';
+t+='material = "'+p.m.material+'"\nL = '+p.L+'\nh = '+p.h+'\nalpha = tp.materials.alpha(material)\nk = tp.materials.MATERIALS[material]["k"]\nBi = h * L / k\nT_hot, T_amb = '+p.Th+', '+p.Ta+'\n\ndef to_celsius(theta):\n    return T_amb + theta * (T_hot - T_amb)\n\ndef to_seconds(tau):\n    return tau * L ** 2 / alpha\n';
+return t}
+function copyText(s){if(navigator.clipboard&&navigator.clipboard.writeText)return navigator.clipboard.writeText(s).catch(()=>fb(s));return fb(s)}
+function fb(s){const a=document.createElement('textarea');a.value=s;document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}document.body.removeChild(a)}
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function gs(r){return Math.sqrt(-2*Math.log(r()+1e-12))*Math.cos(2*Math.PI*r())}
+function mk(sz,seed){const r=rng(seed),N={sz,W:[],b:[]};for(let l=0;l<sz.length-1;l++){const fi=sz[l],fo=sz[l+1],s=Math.sqrt(2/(fi+fo)),W=new Float64Array(fi*fo);for(let i=0;i<W.length;i++)W[i]=gs(r)*s;N.W.push(W);N.b.push(new Float64Array(fo))}return N}
+function fwd(N,z){let a=Float64Array.from(z);const as=[a],L=N.W.length;for(let l=0;l<L;l++){const fi=N.sz[l],fo=N.sz[l+1],W=N.W[l],b=N.b[l],o=new Float64Array(fo);for(let j=0;j<fo;j++){let s=b[j];const q=j*fi;for(let k=0;k<fi;k++)s+=W[q+k]*a[k];o[j]=l<L-1?Math.tanh(s):s}as.push(o);a=o}return as}
+function bwd(N,as,g,G){const L=N.W.length;let dl=Float64Array.of(g);for(let l=L-1;l>=0;l--){const fi=N.sz[l],fo=N.sz[l+1],a=as[l],o=as[l+1],W=N.W[l],GW=G.W[l],Gb=G.b[l];if(l<L-1)for(let j=0;j<fo;j++)dl[j]*=1-o[j]*o[j];const nd=new Float64Array(fi);for(let j=0;j<fo;j++){const dj=dl[j],q=j*fi;Gb[j]+=dj;for(let k=0;k<fi;k++){GW[q+k]+=dj*a[k];nd[k]+=dj*W[q+k]}}dl=nd}}
+const zeroG=N=>({W:N.W.map(w=>new Float64Array(w.length)),b:N.b.map(b=>new Float64Array(b.length))});
+function dfac(hard,p){let D=1;[...new Set(hard.map(q=>q[0]))].forEach(a=>{const ps=hard.filter(q=>q[0]==a).map(q=>q[1]),c=p[a];D*=ps.length==2?4*c*(1-c):ps[0]==0?c:1-c});return D}
+function pc(M,p,tau,Bi){const z=[];for(let a=0;a<M.d;a++)z.push(2*p[a]-1);z.push(2*tau/M.te-1);if(M.bi){const lo=Math.log10(M.bi[0]),hi=Math.log10(M.bi[1]);z.push(2*(Math.log10(Bi)-lo)/(hi-lo)-1)}
+const as=fwd(M.N,z),nn=as[as.length-1][0];return M.hardic?{A:M.ic(p),B:tau/M.te*dfac(M.hard,p),as,nn}:{A:0,B:1,as,nn}}
+const thetaOf=(M,p,tau,Bi)=>{const e=pc(M,p,tau,Bi);return e.A+e.B*e.nn};
+function mkic(m){if(!m||m.type=='zero')return()=>0;if(m.type=='sine')return p=>p.reduce((s,x)=>s*Math.sin(Math.PI*x),1);return p=>(m.amp||1)*Math.exp(-p.reduce((s,x,i)=>s+(x-m.center[i])**2,0)/(2*m.sigma*m.sigma))}
+function specModel(sp){const Ls=sp.layers,sz=[Ls[0].W[0].length].concat(Ls.map(l=>l.W.length)),N={sz,W:[],b:[]};
+Ls.forEach(l=>{const fo=l.W.length,fi=l.W[0].length,W=new Float64Array(fo*fi);for(let j=0;j<fo;j++)for(let k=0;k<fi;k++)W[j*fi+k]=l.W[j][k];N.W.push(W);N.b.push(Float64Array.from(l.b))});
+const m=sp.meta||{};return{N,d:sp.n_space,te:sp.tau_end,hardic:!!m.hard_ic,ic:mkic(m.ic),hard:m.hard_dirichlet||[],bi:sp.in_dim>sp.n_space+1?m.bi_range:null}}
+function newDemo(){const e=EX[S.ex],d=e.d,hard=[];sidesOf(d).forEach((s,k)=>{if(S.bc[s]=='fixed')hard.push([k>>1,(k&1)?1:0])});
+return{N:mk([d+1,64,64,64,64,1],7),d,te:e.te,hardic:true,ic:icf(e,S.c),hard,bi:null,wp:1,wb:200}}
+function resetPinn(){if(S.srv&&S.srv.run){api('/api/stop/'+S.srv.id,{}).catch(()=>{});S.srv.run=0}S.srv=null;S.train=null;S.demo=null;S.mode='demo';S.loaded=null;if($('note')){$('note').style.display='block';setStat('idle')}}
+const setStat=t=>{$('pstat').textContent=t};
+function curM(){if(S.mode=='loaded'&&S.loaded)return S.loaded;if(S.train&&S.train.M)return S.train.M;if(!S.demo)S.demo=newDemo();return S.demo}
+function startTrain(){if(!S.res)return;if(S.train&&S.train.srv){if(S.srv&&S.srv.run){api('/api/stop/'+S.srv.id,{}).catch(()=>{});S.srv.run=0}S.train=null}S.mode='demo';S.loaded=null;$('note').style.display='block';
+let T=S.train;const max=parseInt($('maxep').value)||3000;
+if(!T||T.ep>=T.max){const M=newDemo();S.demo=M;const e=EX[S.ex],d=e.d,edges=[];sidesOf(d).forEach((s,k)=>{if(S.bc[s]!='fixed')edges.push({a:k>>1,hi:k&1,k:S.bc[s]})});
+T=S.train={M,G:zeroG(M.N),m:M.N.W.map(w=>new Float64Array(w.length)),mb:M.N.b.map(b=>new Float64Array(b.length)),v:M.N.W.map(w=>new Float64Array(w.length)),vb:M.N.b.map(b=>new Float64Array(b.length)),ep:0,t:0,r:rng(11),edges,Bi:S.p.Bi,np:24,nb:16,loss:[],rows:[],accL:0,accP:0,cnt:0}}
+T.max=max;T.run=1;setStat('training');trainTick()}
+function trainTick(){const T=S.train;if(!T||!T.run)return;const t0=performance.now();
+while(performance.now()-t0<20&&T.ep<T.max){epoch(T);if(!isFinite(T.accL)){T.run=0;setStat('diverged, lower the learning rate');drawPinn();return}}
+drawPinn();if(T.ep>=T.max){T.run=0;setStat('done');log('Browser demo network trained, '+T.ep+' epochs')}else setTimeout(trainTick,0)}
+function epoch(T){const M=T.M,d=M.d,te=M.te,h=.01,ht=te*.01,G=T.G,Bi=T.Bi,NP=T.np,NB=T.nb;
+G.W.forEach(w=>w.fill(0));G.b.forEach(b=>b.fill(0));let lp=0,lb=0;
+for(let s=0;s<NP;s++){const p=[];for(let a=0;a<d;a++)p.push(T.r());const tau=ht+(te-2*ht)*T.r();
+const pts=[[p,tau,2*d/(h*h)],[p,tau+ht,1/(2*ht)],[p,tau-ht,-1/(2*ht)]];
+for(let a=0;a<d;a++){const q=p.slice(),w=p.slice();q[a]+=h;w[a]-=h;pts.push([q,tau,-1/(h*h)],[w,tau,-1/(h*h)])}
+const ev=pts.map(q=>pc(M,q[0],q[1],Bi));let r=0;for(let j=0;j<pts.length;j++)r+=pts[j][2]*(ev[j].A+ev[j].B*ev[j].nn);
+lp+=r*r;const g0=2*r*M.wp/NP;for(let j=0;j<pts.length;j++)bwd(M.N,ev[j].as,g0*pts[j][2]*ev[j].B,G)}
+if(T.edges.length)for(let s=0;s<NB;s++){const E=T.edges[Math.floor(T.r()*T.edges.length)],p=[];for(let a=0;a<d;a++)p.push(T.r());p[E.a]=E.hi?1:0;const tau=te*T.r(),sg=E.hi?1:-1,q=p.slice(),w=p.slice();q[E.a]+=h;w[E.a]-=h;
+const L3=[[q,sg/(2*h)],[w,-sg/(2*h)]];if(E.k=='convective')L3.push([p,Bi]);
+const ev=L3.map(z=>pc(M,z[0],tau,Bi));let r=0;for(let j=0;j<L3.length;j++)r+=L3[j][1]*(ev[j].A+ev[j].B*ev[j].nn);
+lb+=r*r;const g0=2*r*M.wb/NB;for(let j=0;j<L3.length;j++)bwd(M.N,ev[j].as,g0*L3[j][1]*ev[j].B,G)}
+T.ep++;const lr=(parseFloat($('lr').value)||.01)*(1-.9*Math.min(1,T.ep/T.max)),b1=.9,b2=.999,c1=1-b1**T.ep,c2=1-b2**T.ep;
+for(let l=0;l<M.N.W.length;l++){[[M.N.W[l],G.W[l],T.m[l],T.v[l]],[M.N.b[l],G.b[l],T.mb[l],T.vb[l]]].forEach(q=>{const P=q[0],g=q[1],m=q[2],v=q[3];for(let i=0;i<P.length;i++){m[i]=b1*m[i]+(1-b1)*g[i];v[i]=b2*v[i]+(1-b2)*g[i]*g[i];P[i]-=lr*(m[i]/c1)/(Math.sqrt(v[i]/c2)+1e-8)}})}
+const pl=lp/NP,tl=M.wp*pl+(T.edges.length?M.wb*lb/NB:0);T.accL=tl;T.accP+=pl;T.cnt++;
+if(T.ep%10==0){T.loss.push([T.ep,Math.max(T.accL,1e-12)]);T.phys=T.accP/T.cnt;T.accP=0;T.cnt=0}
+const ev=S.res.d==3?100:50;if(T.ep%ev==0||T.ep==T.max){T.rows.push({ep:T.ep,ph:T.phys||pl,l2:evalErr(M,Bi)})}}
+function evalErr(M,Bi){const R=S.res,fr=R.ref||R.main,Nt=fr.length,n=R.n,d=R.d,lim=d==1?20:d==2?10:6;let s=1;while((n-1)%s||(n-1)/s>lim)s++;const m=(n-1)/s+1,tot=m**d,ts=Math.max(1,Math.round((Nt-1)/5));let nn=0,dd=0;
+for(let t=0;t<Nt;t+=ts){const tau=R.taus[t];for(let idx=0;idx<tot;idx++){const p=[];let fi=0;for(let a=0;a<d;a++){const ia=Math.floor(idx/m**a)%m;p.push(ia*s/(n-1));fi+=ia*s*n**a}const r=fr[t][fi],e=thetaOf(M,p,tau,Bi)-r;nn+=e*e;dd+=r*r}}return Math.sqrt(nn/dd)*100}
+function drawPinn(){if(!S.res||!S.p)return;const R=S.res,p=S.p,d=R.d,n=R.n,M=curM(),Nt=R.taus.length,tau=S.tp*R.te;
+$('tpv').textContent='tau '+tau.toFixed(4)+'  ('+Math.round(tau*p.L*p.L/p.al)+' s)';
+const fr=frameAt(R.ref||R.main,S.tp*(Nt-1)),cc=[];for(let a=1;a<d;a++)cc.push(S.c[a]!==undefined&&EX[S.ex].ic=='gauss'?S.c[a]:.5);
+const idx=cc.map(v=>Math.round(v*(n-1))),off=d==1?0:d==2?idx[0]*n:idx[1]*n*n+idx[0]*n;
+const ex=[],pn=[];for(let i=0;i<n;i++)ex.push([i/(n-1),fr[off+i]]);
+const K=61,bad=M.d!=d;for(let i=0;i<K;i++){const x=i/(K-1);if(bad)break;pn.push([x,thetaOf(M,[x].concat(cc),tau,p.Bi)])}
+const rl=(R.refSrc||'').indexOf('exact')==0?'Exact':'Reference';
+$('pSrc').textContent=(S.mode=='loaded'?'PINN: loaded PyTorch weights':'PINN: browser demo network')+'; reference: '+(R.refSrc||R.src)+(d>1?'; line along x at '+['y','z'].slice(0,d-1).map((a,i)=>a+' = '+cc[i]).join(', '):'');
+linePlot(cvs('cP',540,320),540,320,{xr:[0,1],yr:[-.1,1.1],xl:'x / L',yl:'theta',series:[{c:'#2a63bd',d:ex},{c:'#c4212b',dash:[7,5],d:pn}],legend:[[rl,'#2a63bd'],['PINN','#c4212b',[7,5]]]});
+const T=S.train,mep=T?T.max:(parseInt($('maxep').value)||3000),lo=T&&T.loss.length?Math.min(...T.loss.map(q=>q[1])):1e-3,hi=T&&T.loss.length?Math.max(...T.loss.map(q=>q[1])):1e1;
+linePlot(cvs('cL',540,320),540,320,{xr:[0,mep],yr:[10**Math.floor(Math.log10(lo)),Math.max(10**Math.ceil(Math.log10(hi)),10**Math.floor(Math.log10(lo))*10)],ylog:1,l:72,xl:'epoch',yl:'training loss',series:[{c:'#2e7d32',d:T?T.loss:[]}]});
+const rows=T?T.rows.slice(-6):[];
+$('ptab').innerHTML='<tr><th>Epoch</th><th>Physics loss</th><th>Relative L2 error</th></tr>'+(rows.length?rows.map(r=>'<tr><td>'+r.ep+'</td><td>'+r.ph.toExponential(2)+'</td><td>'+r.l2.toFixed(2)+' %</td></tr>').join(''):'<tr><td>-</td><td>-</td><td>-</td></tr>')}
+function renderPinn(){$('eqbox').textContent=eqText();
+const e=EX[S.ex];$('netbox').textContent='Network: 4 hidden layers of 64 tanh units, 1 output.\nInputs: '+AX.slice(0,e.d).join(', ')+', tau (each scaled to -1..1). Bi is a further input only for networks trained over a Bi range; the browser demo uses the current Bi as a fixed value.\nOutput: theta = start(x) + (tau/tau_end) * D(x) * net(x, tau)\nD(x) = product over fixed edges: x, 1 - x, or 4x(1 - x) when both sides of an axis are fixed.\nLoss terms (weights): heat equation 1, start 100, edges 200, energy 1.\nPyTorch model: all four terms. Browser demo: heat equation and edges are trained, the start is built into the output (exact), the energy term is not used, and derivatives are central differences of the network inputs (step 0.01).';
+if(S.mode=='loaded')$('note').style.display='none';else $('note').style.display='block';
+drawPinn()}
+function loadSpec(sp,name,bi){const e=EX[S.ex];if(!sp||!sp.layers||sp.n_space!=e.d){log('Weights do not match this shape ('+(sp&&sp.n_space?sp.n_space+'D':'unknown')+' file, '+e.d+'D example)');return}
+if(S.train)S.train.run=0;S.loaded=specModel(sp);S.mode='loaded';S.loadedName=name;
+const hasR=sidesOf(e.d).some(s=>S.bc[s]=='convective'),par=sp.in_dim>sp.n_space+1;
+setStat('loaded '+name+(hasR&&!par?', valid at Bi '+(bi||5).toFixed(3)+' only':''));log('Loaded trained PyTorch model '+name);renderPinn()}
+async function renderBench(){let B=null;try{B=await api('/api/benchmark?case=plate_spot')}catch(er){}
+let head,rows,sp,id,lab,txt;
+if(B&&!B.missing){head=B.cols;rows=B.rows;const ci=k=>head.findIndex(h=>h.toLowerCase().replace(/[^a-z]/g,'').indexOf(k)==0);sp=rows.map(r=>parseFloat(r[ci('speedup')]));id=rows.map(r=>parseFloat(r[ci('workers')]));lab=rows.map(r=>r[0]);txt=B.file}
+else{head=['setting','workers','time (s)','speedup','efficiency','cores busy','peak memory (MB)','final error','time to target error'];rows=[['sequential, 1 thread',1,357,'1.00','1.00','0.99',837,'1.36 %','n/a'],['sequential, 2 threads',1,226,'1.58','0.79','1.98',843,'1.35 %','n/a'],['data-parallel, 2 processes, same total work',2,213,'1.68','0.84','1.80',1519,'1.51 %','not reached (target 1.49 %)'],['data-parallel, 2 processes, each keeps the full batch (1 run)',2,422,'1.69 (scaled)','0.85','1.81',1692,'1.07 %','n/a']];sp=[1,1.58,1.68,1.69];id=[1,2,2,2];lab=['1 thread','2 threads','2 processes','2 processes, full batch'];txt='benchmarks/parallel_benchmark_plate_spot.csv was not found in the project, so this is the table from the README'}
+$('bsrc').textContent=txt;
+$('btab').innerHTML='<tr>'+head.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map((c,i)=>'<td'+(i==0?' style="text-align:left"':'')+'>'+c+'</td>').join('')+'</tr>').join('');
+const x=cvs('cB',640,Math.max(120,rows.length*44+60));
+if(sp.every(isFinite)&&id.every(isFinite)){const l=300,t=16,W=300,bh=30,mx=Math.max(...sp,...id)*1.15,X=v=>l+v/mx*W;x.textBaseline='middle';
+rows.forEach((r,i)=>{const y=t+i*(bh+14);x.textAlign='right';x.fillStyle='#111';x.fillText(String(lab[i]).slice(0,40),l-8,y+bh/2);x.fillStyle='#2a63bd';x.fillRect(l,y,X(sp[i])-l,bh);x.fillStyle='#111';x.textAlign='left';x.fillText(sp[i].toFixed(2),X(sp[i])+6,y+bh/2);x.strokeStyle='#111';x.lineWidth=2;x.beginPath();x.moveTo(X(id[i]),y-4);x.lineTo(X(id[i]),y+bh+4);x.stroke()});
+x.lineWidth=1;x.strokeStyle='#c9ced6';x.strokeRect(l+.5,t-6.5,W,rows.length*(bh+14)-2);x.textAlign='center';x.textBaseline='top';x.fillStyle='#111';ticks(0,mx,5).forEach(v=>x.fillText(fmt(v),X(v),t+rows.length*(bh+14)));x.fillText('speedup (bars) against ideal (black lines)',l+W/2,t+rows.length*(bh+14)+16)}
+$('bnote').textContent='This machine has '+(B?B.cores:'an unknown number of')+' CPU cores. Benchmarks run from the command line: python benchmarks/parallel_benchmark.py plate_spot --workers 2 --repeats 3'}
+function renderTab(){if(!S.res)return;if(S.tab=='temp')renderTemp();else if(S.tab=='err')renderErr();else if(S.tab=='script')$('script').textContent=scriptText();else if(S.tab=='pinn')renderPinn();else renderBench()}
+function setTab(t){S.tab=t;document.querySelectorAll('.tab').forEach(e=>e.classList.toggle('on',e.dataset.t==t));document.querySelectorAll('.panel').forEach(e=>e.classList.toggle('on',e.id=='panel-'+t));renderTab()}
+function setF(v){S.f=v/1000;renderTab()}
+function play(){if(S.play)return;if(S.f>=1)S.f=0;S.play=1;let last=performance.now();const tick=now=>{if(!S.play)return;S.f=Math.min(1,S.f+(now-last)/6000);last=now;renderTab();if(S.f>=1)S.play=0;else requestAnimationFrame(tick)};requestAnimationFrame(tick)}
+function csv(){const t=document.querySelector('#panel-'+S.tab+' table');if(!t){log('No table on this tab');return}
+const s=[...t.rows].map(r=>[...r.cells].map(c=>'"'+c.textContent.replace(/"/g,'""')+'"').join(',')).join('\n');copyText(s);log('Copied table as CSV ('+t.rows.length+' rows)')}
+Object.keys(EX).forEach(k=>{const o=document.createElement('option');o.value=k;o.textContent=EX[k].label;$('ex').appendChild(o)});
+$('ex').value=S.ex;
+$('ex').onchange=()=>setExample($('ex').value);
+$('mat').onchange=()=>{update()};
+['L','h','Th','Ta'].forEach(id=>$(id).oninput=schedule);
+['px','py','pz'].forEach((id,i)=>$(id).oninput=()=>{S.c[i]=parseFloat($(id).value);schedule()});
+document.querySelectorAll('#nav a').forEach(a=>a.onclick=()=>{const el=$(a.dataset.s),pm=$('params');if(pm.scrollHeight>pm.clientHeight+2)pm.scrollTop=el.offsetTop;else el.scrollIntoView()});
+document.querySelectorAll('.tab').forEach(t=>t.onclick=()=>setTab(t.dataset.t));
+$('tf').oninput=()=>setF(parseInt($('tf').value));
+$('tf2').oninput=()=>setF(parseInt($('tf2').value));
+$('bPlay').onclick=play;
+$('bSolve').onclick=()=>{S.key='';update(true)};
+$('bStop').onclick=()=>{if(S.srv&&S.srv.run)api('/api/stop/'+S.srv.id,{}).catch(()=>{});S.play=0;if(S.train&&S.train.run){S.train.run=0;setStat('stopped')}log('Stopped')};
+$('bCsv').onclick=csv;
+$('bCopyS').onclick=()=>{copyText($('script').textContent);log('Copied script')};
+$('bStart').onclick=startTrain;
+async function trainServer(){if(!S.res||!S.p||(S.srv&&S.srv.run))return;const e=EX[S.ex],d=e.d,p=S.p,steps=parseInt($('maxep').value)||3000;
+const defBc=sidesOf(d).every(s=>S.bc[s]==e.bc[s]),defC=e.ic!='gauss'||e.c.every((v,i)=>Math.abs(v-S.c[i])<1e-9);
+if(S.train)S.train.run=0;
+let j;try{j=await api('/api/train',{case:caseBody(e,d,p,defBc&&defC),cfg:{steps,lr:parseFloat($('lr').value)||.01}})}catch(er){log('Server error: '+er.message);setStat('server error');return}
+const job={id:j.id,run:1};S.srv=job;S.train={srv:1,run:0,ep:0,max:steps,loss:[],rows:[]};S.mode='demo';S.loaded=null;$('note').style.display='none';setStat('PyTorch training on server');log('PyTorch training started on the server, '+steps+' steps');
+const poll=async()=>{if(S.srv!==job||!job.run)return;let r;try{r=await api('/api/job/'+job.id)}catch(er){job.run=0;setStat('server error');log('Server error: '+er.message);return}
+const T=S.train;T.ep=r.step;T.max=r.steps||steps;T.loss=r.history.map(h=>[h.step,Math.max(h.loss,1e-12)]);T.rows=r.history.map(h=>({ep:h.step,ph:h.l_pde!==undefined?h.l_pde:h.loss,l2:h.rel_l2*100}));
+if(r.status=='running'||r.status=='polishing'){setStat('PyTorch training: step '+r.step+' / '+r.steps+(r.status=='polishing'?' (L-BFGS polish)':''));drawPinn();setTimeout(poll,800);return}
+job.run=0;
+if(r.status=='error'){setStat('error: '+r.error);log('Training error: '+r.error);drawPinn();return}
+const R=r.result,Nt=R.tau.length,n=R.n;
+S.res={d,n,taus:R.tau,main:f32frames(R.net,Nt,n**d),net:null,ref:f32frames(R.ref,Nt,n**d),src:'trained PINN',refSrc:R.ref_src,te:e.te};
+loadSpec(R.w,'trained here',p.Bi);setStat((r.status=='stopped'?'stopped, ':'done, ')+'relative L2 '+(R.rel_l2*100).toFixed(2)+' %, saved '+R.weights_file);
+log('PyTorch model trained, relative L2 '+(R.rel_l2*100).toFixed(2)+' %, '+R.train_time.toFixed(0)+' s ('+R.weights_file+')');renderTab()};
+poll()}
+$('bTrainPy').onclick=trainServer;
+$('bStopT').onclick=()=>{if(S.srv&&S.srv.run)api('/api/stop/'+S.srv.id,{}).catch(()=>{});if(S.train&&S.train.run){S.train.run=0;setStat('stopped')}};
+$('bReset').onclick=()=>{if(S.train)S.train.run=0;resetPinn();drawPinn();log('Browser demo network reset')};
+$('tp').oninput=()=>{S.tp=parseInt($('tp').value)/1000;drawPinn()};
+$('bLoad').onclick=async()=>{const e=EX[S.ex];if(e.saved){try{if(!SC['w:'+e.saved])await fromSaved(e.saved,e.d);loadSpec(SC['w:'+e.saved],e.saved,5)}catch(er){log('Server error: '+er.message)}}else $('fileW').click()};
+$('fileW').onchange=ev=>{const f=ev.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{loadSpec(JSON.parse(r.result),f.name)}catch(er){log('Could not read weights file: '+er.message)}};r.readAsText(f);ev.target.value=''};
+volSetup();
+async function boot(){try{const [m,c]=await Promise.all([api('/api/materials'),api('/api/cases')]);loadMats(m.materials);c.cases.forEach(x=>AV[x.name]=x.saved)}
+catch(er){$('content').innerHTML='<div class="txt">Cannot reach the ThermoPINN server ('+er.message+'). From the project folder run: python app/server.py and open http://127.0.0.1:8000</div>';return}
+Object.values(EX).forEach(e=>{if(e.saved&&!AV[e.saved])delete e.saved});
+setExample('plate')}
+boot();
+</script>
+</body>
+</html>
