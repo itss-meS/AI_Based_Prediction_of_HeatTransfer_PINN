@@ -70,7 +70,10 @@ def source_label(case):
 
 def api_materials():
     table = materials.load_csv(CSV_PATH)
-    return {"materials": [{"material": k, **v} for k, v in table.items()], "file": "data/materials.csv"}
+    with open(CSV_PATH, newline="", encoding="utf-8-sig") as f:
+        sources = {row["material"]: row.get("source", "").strip() for row in csv.DictReader(f)}
+    return {"materials": [{"material": k, **v, "source": sources.get(k, "")} for k, v in table.items()],
+            "file": "data/materials.csv"}
 
 
 def api_cases():
@@ -120,19 +123,23 @@ def run_training(jid, d):
         case = make_case(d["case"])
         c = d.get("cfg", {})
         cfg = TrainConfig(steps=int(c.get("steps", 3000)), lr=float(c.get("lr", 3e-3)))
+        cfg.device = "cuda" if torch.cuda.is_available() else "cpu"
         for k in ("n_pde", "lbfgs_steps", "time_power", "hidden", "layers"):
             if k in c:
                 setattr(cfg, k, type(getattr(cfg, k))(c[k]))
         if "time_power" not in c and case.dim > 1:
             cfg.time_power = 2.0
+        job["device"] = cfg.device
+        if cfg.device == "cuda":
+            job["gpu"] = torch.cuda.get_device_name(0)
         job["steps"] = cfg.steps
         physics.TIME_POWER = cfg.time_power
-        torch.set_num_threads(max(1, os.cpu_count() or 1))
+        torch.set_num_threads(1 if cfg.device == "cuda" else max(1, os.cpu_count() or 1))
         nr = 101 if case.dim < 3 else 41
         stride = {1: 1, 2: 2, 3: 4}[case.dim]
         eval_set = reference.make_eval_set(reference.reference_solution(case, n=nr, n_out=6), case, stride=stride)
         torch.manual_seed(cfg.seed)
-        model = build_model(case, cfg)
+        model = build_model(case, cfg).to(torch.device(cfg.device))
         torch.manual_seed(cfg.seed + 1)
         opt = torch.optim.Adam(model.parameters(), lr=cfg.lr)
         sched = torch.optim.lr_scheduler.ExponentialLR(opt, (cfg.lr_final / cfg.lr) ** (1.0 / max(cfg.steps, 1)))
@@ -148,6 +155,8 @@ def run_training(jid, d):
             loss.backward()
             opt.step()
             sched.step()
+            if cfg.device == "cuda":
+                torch.cuda.synchronize()
             t_train += time.perf_counter() - t0
             job["step"] = step
             if step == 1 or step % every == 0 or step == cfg.steps:
@@ -169,6 +178,7 @@ def run_training(jid, d):
         rel = metrics.rel_l2(net.ravel(), np.asarray(ref["theta"]).ravel())
         job["result"] = {"w": w, "n": n, "tau": np.asarray(ref["tau"]).tolist(), "shape": list(net.shape), "net": b64(net),
                          "ref": b64(ref["theta"]), "ref_src": source_label(case), "rel_l2": rel, "train_time": t_train,
+                         "device": cfg.device, "gpu": job.get("gpu"),
                          "weights_file": "outputs/app_runs/" + jid + "_weights.json"}
         job["status"] = "stopped" if job["stop"] else "done"
     except Exception as e:
@@ -181,7 +191,8 @@ def api_train(d):
     with LOCK:
         if any(j["status"] in ("running", "polishing") for j in JOBS.values()):
             raise RuntimeError("a training job is already running")
-        JOBS[jid] = {"status": "running", "step": 0, "steps": 0, "history": [], "stop": False}
+        JOBS[jid] = {"status": "running", "step": 0, "steps": 0, "history": [], "stop": False,
+                     "device": "cuda" if torch.cuda.is_available() else "cpu"}
     threading.Thread(target=run_training, args=(jid, d), daemon=True).start()
     return {"id": jid}
 

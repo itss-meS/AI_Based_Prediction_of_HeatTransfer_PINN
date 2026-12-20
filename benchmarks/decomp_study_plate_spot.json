@@ -1,0 +1,37 @@
+{
+ "case": "plate_spot",
+ "steps": 3000,
+ "rows": [
+  {
+   "setting": "single network",
+   "networks": 1,
+   "processes": 1,
+   "train_time": 328.0878333600029,
+   "rel_l2": 0.013576928526163101,
+   "peak_mem_mb": 844.73046875,
+   "speedup_vs_single": 1.0
+  },
+  {
+   "setting": "2 slab networks, 1 process",
+   "networks": 2,
+   "processes": 1,
+   "train_time": 249.20042424699625,
+   "rel_l2": 0.022799327969551086,
+   "rel_l2_during_training": 0.022799326106905937,
+   "peak_mem_mb": 845.80859375,
+   "cores_busy": 0.9973848271697745,
+   "speedup_vs_single": 1.3165620979634327
+  },
+  {
+   "setting": "2 slab networks, 2 processes",
+   "networks": 2,
+   "processes": 2,
+   "train_time": 162.20057567800882,
+   "rel_l2": 0.021228520199656487,
+   "rel_l2_during_training": 0.021228518337011337,
+   "peak_mem_mb": 1692.2578125,
+   "cores_busy": 1.7652826647449928,
+   "speedup_vs_single": 2.0227291548662802
+  }
+ ]
+}

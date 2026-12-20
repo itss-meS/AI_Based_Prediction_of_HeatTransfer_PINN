@@ -98,6 +98,7 @@ th{background:#f5f6f8;font-weight:700}
 <div class="row"><label>rho (kg/m3)</label><input id="vr" readonly></div>
 <div class="row"><label>cp (J/kgK)</label><input id="vc" readonly></div>
 <div class="row"><label>alpha (m2/s)</label><input id="va" readonly></div>
+<div class="txt" id="matSource"></div>
 </div>
 <div class="sec" id="s-cooling"><h3>Cooling</h3>
 <div class="row"><label>h (W/m2K)</label><input id="h" type="number" value="25" step="1" min="0"></div>
@@ -159,7 +160,7 @@ th{background:#f5f6f8;font-weight:700}
 <div class="panel" id="panel-pinn">
 <div class="hdr" id="eqbox"></div>
 <div class="inl">
-<label>Learning rate <input id="lr" type="number" value="0.01" step="0.001" min="0.0001"></label>
+<label>Learning rate <input id="lr" type="number" value="0.003" step="0.001" min="0.0001"></label>
 <label>Max epochs <input id="maxep" type="number" value="3000" step="100" min="10"></label>
 <button id="bStart" class="pri">Start training</button>
 <button id="bTrainPy" class="pri">Train PyTorch (server)</button>
@@ -296,7 +297,7 @@ const defBc=sidesOf(d).every(s=>S.bc[s]==e.bc[s]),defC=e.ic!='gauss'||e.c.every(
 const sav=!!e.saved&&defBc&&defC&&(S.ex=='cube'||Math.abs(p.Bi-5)/5<.01);
 const exact=S.ex=='rod_sine'&&defBc;
 const key=sav?'saved:'+e.saved:[S.ex,JSON.stringify(S.bc),S.c.join(','),p.Bi.toFixed(6)].join('|');
-$('vk').value=p.m.k;$('vr').value=p.m.rho;$('vc').value=p.m.cp;$('va').value=p.m.alpha.toExponential(3);$('bi').value=p.Bi.toFixed(3);
+$('vk').value=p.m.k;$('vr').value=p.m.rho;$('vc').value=p.m.cp;$('va').value=p.m.alpha.toExponential(3);$('bi').value=p.Bi.toFixed(3);$('matSource').textContent='Source: '+p.m.source+' (material properties are table inputs, not measured by this run)';
 $('bct').textContent=bcSentence();
 $('spotOut').textContent=e.ic=='gauss'?S.c.map((v,i)=>AX[i]+' '+v.toFixed(2)).join(', '):'No hot spot: sine start';
 $('heatTxt').textContent='dT/dt = alpha * laplacian(T)';
@@ -536,7 +537,7 @@ async function trainServer(){if(!S.res||!S.p||(S.srv&&S.srv.run))return;const e=
 const defBc=sidesOf(d).every(s=>S.bc[s]==e.bc[s]),defC=e.ic!='gauss'||e.c.every((v,i)=>Math.abs(v-S.c[i])<1e-9);
 if(S.train)S.train.run=0;
 let j;try{j=await api('/api/train',{case:caseBody(e,d,p,defBc&&defC),cfg:{steps,lr:parseFloat($('lr').value)||.01}})}catch(er){log('Server error: '+er.message);setStat('server error');return}
-const job={id:j.id,run:1};S.srv=job;S.train={srv:1,run:0,ep:0,max:steps,loss:[],rows:[]};S.mode='demo';S.loaded=null;$('note').style.display='none';setStat('PyTorch training on server');log('PyTorch training started on the server, '+steps+' steps');
+const job={id:j.id,run:1};S.srv=job;S.train={srv:1,run:0,ep:0,max:steps,loss:[],rows:[]};S.mode='demo';S.loaded=null;$('note').style.display='none';setStat('PyTorch training on '+(j.device=='cuda'?'GPU':'CPU'));log('PyTorch training started on '+(j.device=='cuda'?'GPU: '+j.gpu:'CPU')+', '+steps+' steps');
 const poll=async()=>{if(S.srv!==job||!job.run)return;let r;try{r=await api('/api/job/'+job.id)}catch(er){job.run=0;setStat('server error');log('Server error: '+er.message);return}
 const T=S.train;T.ep=r.step;T.max=r.steps||steps;T.loss=r.history.map(h=>[h.step,Math.max(h.loss,1e-12)]);T.rows=r.history.map(h=>({ep:h.step,ph:h.l_pde!==undefined?h.l_pde:h.loss,l2:h.rel_l2*100}));
 if(r.status=='running'||r.status=='polishing'){setStat('PyTorch training: step '+r.step+' / '+r.steps+(r.status=='polishing'?' (L-BFGS polish)':''));drawPinn();setTimeout(poll,800);return}
@@ -544,8 +545,8 @@ job.run=0;
 if(r.status=='error'){setStat('error: '+r.error);log('Training error: '+r.error);drawPinn();return}
 const R=r.result,Nt=R.tau.length,n=R.n;
 S.res={d,n,taus:R.tau,main:f32frames(R.net,Nt,n**d),net:null,ref:f32frames(R.ref,Nt,n**d),src:'trained PINN',refSrc:R.ref_src,te:e.te};
-loadSpec(R.w,'trained here',p.Bi);setStat((r.status=='stopped'?'stopped, ':'done, ')+'relative L2 '+(R.rel_l2*100).toFixed(2)+' %, saved '+R.weights_file);
-log('PyTorch model trained, relative L2 '+(R.rel_l2*100).toFixed(2)+' %, '+R.train_time.toFixed(0)+' s ('+R.weights_file+')');renderTab()};
+loadSpec(R.w,'trained here',p.Bi);setStat((r.status=='stopped'?'stopped, ':'done, ')+'relative L2 '+(R.rel_l2*100).toFixed(2)+' % ('+(R.device=='cuda'?R.gpu:R.device)+'), saved '+R.weights_file);
+log('PyTorch model trained on '+(R.device=='cuda'?R.gpu:R.device)+', relative L2 '+(R.rel_l2*100).toFixed(2)+' %, '+R.train_time.toFixed(1)+' s ('+R.weights_file+')');renderTab()};
 poll()}
 $('bTrainPy').onclick=trainServer;
 $('bStopT').onclick=()=>{if(S.srv&&S.srv.run)api('/api/stop/'+S.srv.id,{}).catch(()=>{});if(S.train&&S.train.run){S.train.run=0;setStat('stopped')}};

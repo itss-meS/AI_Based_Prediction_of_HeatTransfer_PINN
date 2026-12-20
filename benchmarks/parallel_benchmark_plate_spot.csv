@@ -1,0 +1,7 @@
+setting,workers,device,repeats,time_s,spread_s,speedup,efficiency,cores_busy,peak_mem_mb,final_rel_l2,time_to_target_s,speedup_to_target
+sequential; 1 thread,1,cpu,3,357.27,22.7521,1,1,0.993831,836.969,0.0135769,323.873,1
+sequential; 2 threads,2,cpu,3,226.032,5.13913,1.58062,0.790309,1.9806,842.625,0.0135407,207.708,1.55927
+data-parallel; 2 processes (same total work),2,cpu,3,213.252,8.14,1.67534,0.837671,1.80015,1518.68,0.0151159,nan,nan
+data-parallel; 2 processes (each keeps the full batch),2,cpu,1,421.9,0,1.69363,0.846813,1.80752,1692.46,0.0107275,281.461,1.15069
+sequential; 16 threads,16,cpu,3,896.595,566.734,0.398475,0.0249047,4.04457,733.094,0.0135617,806.844,0.401407
+data-parallel; 4 processes (same total work),4,cpu,1,289.025,0,1.23612,0.309031,3.25669,2471.02,0.0134355,242.155,1.33746
